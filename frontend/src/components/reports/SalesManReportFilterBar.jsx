@@ -15,10 +15,15 @@ import { salesManApi } from '../../services/salesManApi';
 // via AND, same as every other filter bar in the app — Apply sends one
 // combined object through the same onApply(filters) contract FilterBar uses,
 // so the 4 report pages barely change to adopt this.
-const SalesManReportFilterBar = ({ dateFilters, onApply, onReset, className = '' }) => {
+// Optional `extraSelects` ([{ name, label, placeholder, options: [{value,label}] }])
+// adds page-specific selects (e.g. the Returns list's Status) sent under their `name`.
+const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], onApply, onReset, className = '' }) => {
     const [isExpanded, setIsExpanded] = useState(true);
     const [dateValues, setDateValues] = useState(
         dateFilters.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}),
+    );
+    const [extraValues, setExtraValues] = useState(
+        extraSelects.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}),
     );
     const [salesManId, setSalesManId] = useState('');
     const [linkNameId, setLinkNameId] = useState('');
@@ -69,6 +74,9 @@ const SalesManReportFilterBar = ({ dateFilters, onApply, onReset, className = ''
         Object.entries(dateValues).forEach(([key, value]) => {
             if (value) active[key] = value;
         });
+        Object.entries(extraValues).forEach(([key, value]) => {
+            if (value) active[key] = value;
+        });
         if (salesManId) active.sales_man_id = salesManId;
         if (linkNameId) active.sales_man_link_name_id = linkNameId;
         onApply(active);
@@ -76,6 +84,7 @@ const SalesManReportFilterBar = ({ dateFilters, onApply, onReset, className = ''
 
     const handleReset = () => {
         setDateValues(dateFilters.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}));
+        setExtraValues(extraSelects.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}));
         setSalesManId('');
         setLinkNameId('');
         onReset();
@@ -118,6 +127,16 @@ const SalesManReportFilterBar = ({ dateFilters, onApply, onReset, className = ''
                                 onChange={(e) => handleDateChange(filter.name, e.target.value)}
                             />
                         ))}
+                        {extraSelects.map((f) => (
+                            <Select
+                                key={f.name}
+                                label={f.label}
+                                value={extraValues[f.name]}
+                                onChange={(e) => setExtraValues((prev) => ({ ...prev, [f.name]: e.target.value }))}
+                                options={f.options}
+                                placeholder={f.placeholder}
+                            />
+                        ))}
                         <Select
                             label="Sales Man"
                             value={salesManId}
@@ -153,6 +172,17 @@ SalesManReportFilterBar.propTypes = {
     dateFilters: PropTypes.arrayOf(
         PropTypes.shape({ name: PropTypes.string.isRequired, label: PropTypes.string.isRequired }),
     ).isRequired,
+    extraSelects: PropTypes.arrayOf(
+        PropTypes.shape({
+            name: PropTypes.string.isRequired,
+            label: PropTypes.string.isRequired,
+            placeholder: PropTypes.string,
+            options: PropTypes.arrayOf(PropTypes.shape({
+                value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+                label: PropTypes.string.isRequired,
+            })).isRequired,
+        }),
+    ),
     onApply: PropTypes.func.isRequired,
     onReset: PropTypes.func.isRequired,
     className: PropTypes.string,

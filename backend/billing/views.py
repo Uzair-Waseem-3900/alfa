@@ -568,8 +568,10 @@ class AllReturnsView(generics.ListAPIView):
         bill_number   : Invoice bill number (partial match)
         customer_name : Customer name (partial match)
         status        : pending | accepted
+        date          : YYYY-MM-DD (exact day, by created_at)
         date_from     : YYYY-MM-DD
         date_to       : YYYY-MM-DD
+        sales_man_id, sales_man_link_name_id : scope via the invoice's customer
     """
     permission_classes = [IsAuthenticated]
     serializer_class   = ReturnReadSerializer
@@ -581,8 +583,11 @@ class AllReturnsView(generics.ListAPIView):
             bill_number   = p.get("bill_number"),
             customer_name = p.get("customer_name"),
             status        = p.get("status"),
+            date          = p.get("date"),
             date_from     = p.get("date_from"),
             date_to       = p.get("date_to"),
+            sales_man_id           = p.get("sales_man_id"),
+            sales_man_link_name_id = p.get("sales_man_link_name_id"),
         )
 
 

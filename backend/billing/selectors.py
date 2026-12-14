@@ -205,8 +205,11 @@ def get_all_returns(
     bill_number: str = None,
     customer_name: str = None,
     status: str = None,
+    date: str = None,
     date_from: str = None,
     date_to: str = None,
+    sales_man_id: str = None,
+    sales_man_link_name_id: str = None,
 ) -> QuerySet:
     """Search all returns across all invoices with full filter support."""
     qs = Return.objects.filter(
@@ -223,6 +226,15 @@ def get_all_returns(
         qs = qs.filter(search_q(_clean(customer_name), "invoice__customer__name"))
     if _clean(status):
         qs = qs.filter(status=_clean(status))
+    if _clean(sales_man_id):
+        qs = qs.filter(invoice__customer__sales_man_id=_clean(sales_man_id))
+    if _clean(sales_man_link_name_id):
+        qs = qs.filter(invoice__customer__sales_man_link_name_id=_clean(sales_man_link_name_id))
+    if _clean(date):
+        start = _day_start(_clean(date))
+        end = _next_day_start(_clean(date))
+        if start and end:
+            qs = qs.filter(created_at__gte=start, created_at__lt=end)
     if _clean(date_from):
         start = _day_start(_clean(date_from))
         qs = qs.filter(created_at__gte=start) if start else qs.filter(created_at__date__gte=_clean(date_from))

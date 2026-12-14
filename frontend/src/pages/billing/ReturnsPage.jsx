@@ -9,7 +9,7 @@ import SearchBar from '../../components/ui/SearchBar';
 import Button from '../../components/ui/Button';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import Badge from '../../components/ui/Badge';
-import FilterBar from '../../components/ui/FilterBar';
+import SalesManReportFilterBar from '../../components/reports/SalesManReportFilterBar';
 import Pagination from '../../components/ui/Pagination';
 import EmptyState from '../../components/ui/EmptyState';
 import InlineAlert from '../../components/ui/InlineAlert';
@@ -107,19 +107,22 @@ const ReturnsPage = () => {
         },
     ];
 
-    const filterConfig = [
+    const dateFilterConfig = [
+        { name: 'date', label: 'Exact Date', type: 'date' },
+        { name: 'date_from', label: 'Date From', type: 'date' },
+        { name: 'date_to', label: 'Date To', type: 'date' },
+    ];
+
+    const extraSelects = [
         {
             name: 'status',
             label: 'Status',
-            type: 'select',
+            placeholder: 'All Status',
             options: [
-                { value: '', label: 'All Status' },
                 { value: 'pending', label: 'Pending' },
                 { value: 'accepted', label: 'Accepted' },
             ],
         },
-        { name: 'date_from', label: 'Date From', type: 'date' },
-        { name: 'date_to', label: 'Date To', type: 'date' },
     ];
 
     if (initialLoading) {
@@ -181,8 +184,9 @@ const ReturnsPage = () => {
                 </div>
 
                 {showFilters && (
-                    <FilterBar
-                        filters={filterConfig}
+                    <SalesManReportFilterBar
+                        dateFilters={dateFilterConfig}
+                        extraSelects={extraSelects}
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />

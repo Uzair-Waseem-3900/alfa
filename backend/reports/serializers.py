@@ -63,7 +63,7 @@ class InvoiceReportItemSerializer(serializers.ModelSerializer):
         model = Invoice
         fields = [
             "id", "bill_number", "customer_name",
-            "grand_total", "payment_status", "confirmed_at", "payment_due_date",
+            "grand_total", "remaining_amount", "payment_status", "confirmed_at", "payment_due_date",
         ]
         read_only_fields = fields
 

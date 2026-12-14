@@ -779,7 +779,8 @@ class InvoicesReportPrintView(BaseReportPrintView):
     title             = "Invoices Report"
     columns           = [
         {"key": "bill_number", "label": "Bill #"}, {"key": "customer_name", "label": "Customer"},
-        {"key": "grand_total", "label": "Grand Total"}, {"key": "payment_status", "label": "Status"},
+        {"key": "grand_total", "label": "Grand Total"}, {"key": "remaining_amount", "label": "Outstanding"},
+        {"key": "payment_status", "label": "Status"},
         {"key": "confirmed_at", "label": "Date"}, {"key": "payment_due_date", "label": "Due Date"},
     ]
     queryset_fn       = staticmethod(get_invoices_report_queryset)

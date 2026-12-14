@@ -36,6 +36,14 @@ const columns = [
         },
     },
     {
+        key: 'remaining_amount',
+        label: 'Outstanding (PKR)',
+        render: (value) => {
+            const num = typeof value === 'string' ? parseFloat(value) : value;
+            return isNaN(num) ? '0.00' : num.toFixed(2);
+        },
+    },
+    {
         key: 'payment_status',
         label: 'Payment Status',
         render: (value) => <PaymentStatusBadge status={value} />,

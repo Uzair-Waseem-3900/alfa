@@ -153,7 +153,7 @@ const PurchaseReturnsReportPage = () => {
                     ) : (
                         <>
                             <Card className="p-0 overflow-hidden">
-                                <Table columns={columns} data={results} />
+                                <Table columns={columns} data={results} onRowClick={(row) => navigate(`/purchases/returns/${row.id}`)} />
                             </Card>
                             {meta.totalPages > 1 && (
                                 <Pagination

@@ -1,7 +1,7 @@
-import io
+import tempfile
+import typing
 import zipfile
 from collections import defaultdict
-from itertools import chain
 
 from django.apps import apps
 from django.conf import settings
@@ -68,20 +68,54 @@ def _base_queryset(model):
 # full/incremental) funnels through
 # ---------------------------------------------------------------------------
 
+_SERIALIZE_CHUNK_SIZE = 500
+
+
+def _iter_fixture_chunks(querysets):
+    """
+    Yields the fixture YAML in small pieces instead of one giant string —
+    this is what keeps memory flat. Django's YAML serializer builds every
+    row as a Python dict before dumping, so serializing the whole database
+    in one call needs RAM proportional to the whole database (that is what
+    got the Render free instance (512MB) OOM-killed).
+
+    Each querysets entry is read in pk-ordered keyset pages (`pk > last_pk`,
+    LIMIT chunk) — bounded memory, no server-side cursor (those misbehave
+    behind some poolers) — and each page is serialized on its own. Every
+    piece is a top-level YAML block list ("- model: ..."), so the pieces
+    simply concatenate into ONE valid fixture list, identical in format to a
+    single `serialize()` call: `loaddata` restores it unchanged.
+    """
+    for qs in querysets:
+        last_pk = None
+        while True:
+            page_qs = qs if last_pk is None else qs.filter(pk__gt=last_pk)
+            page = list(page_qs[:_SERIALIZE_CHUNK_SIZE])
+            if not page:
+                break
+            yield serializers.serialize("yaml", page)
+            last_pk = page[-1].pk
+            if len(page) < _SERIALIZE_CHUNK_SIZE:
+                break
+
+
 def collect_backup_data(*, since=None, as_of) -> dict:
     """
     Returns {
-        "fixture_yaml": "<single Django-fixture-format YAML string>",
+        "fixture_chunks": <generator of YAML string pieces — consume it ONCE>,
         "manifest_models": [{"label": ..., "count": ...}, ...],
         "row_count": <total>,
     }
 
-    `fixture_yaml` is ONE combined serialization of every included row,
-    across every model, in the exact format `manage.py dumpdata --format yaml`
-    produces — which means restoring it is just `manage.py loaddata <file>`,
-    no custom import script needed. Model order follows settings.EXTERNAL_APPS (already
+    Concatenating every piece of `fixture_chunks` gives ONE combined
+    serialization of every included row, across every model, in the exact
+    format `manage.py dumpdata --format yaml` produces — which means
+    restoring it is just `manage.py loaddata <file>`, no custom import
+    script needed. Model order follows settings.EXTERNAL_APPS (already
     roughly FK-dependency-ordered: users, purchases, billing, ... last),
     same order `loaddata` would need to insert rows without FK violations.
+    The pieces are produced lazily while the caller consumes them, so
+    memory stays bounded by one chunk, not the dataset.
 
     `as_of` is captured ONCE by the caller before this runs — every model is
     filtered by that same fixed timestamp, so the backup represents one
@@ -110,8 +144,11 @@ def collect_backup_data(*, since=None, as_of) -> dict:
         manifest_models.append({"label": label, "count": count})
         total_rows += count
 
-    fixture_yaml = serializers.serialize("yaml", chain(*querysets))
-    return {"fixture_yaml": fixture_yaml, "manifest_models": manifest_models, "row_count": total_rows}
+    return {
+        "fixture_chunks": _iter_fixture_chunks(querysets),
+        "manifest_models": manifest_models,
+        "row_count": total_rows,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -120,19 +157,33 @@ def collect_backup_data(*, since=None, as_of) -> dict:
 # `manage.py loaddata <file>`.
 # ---------------------------------------------------------------------------
 
-def _zip_single_file(*, inner_filename: str, content: str) -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(inner_filename, content)
-    return buffer.getvalue()
+def _zip_chunks_to_tempfile(*, inner_filename: str, chunks):
+    """
+    Streams the pieces into a zip on a temp file (disk, not RAM), then
+    returns that file rewound to the start. The temp file deletes itself
+    when closed — the view hands it to FileResponse, which closes it once
+    the download has been sent. On any failure it is closed (= deleted) here.
+    """
+    tmp = tempfile.TemporaryFile()
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            with zf.open(inner_filename, "w") as entry:
+                for chunk in chunks:
+                    entry.write(chunk.encode("utf-8"))
+        tmp.seek(0)
+        return tmp
+    except BaseException:
+        tmp.close()
+        raise
 
 
-def run_local_backup(*, backup_type: str, user) -> tuple[bytes, str]:
+def run_local_backup(*, backup_type: str, user) -> tuple[typing.BinaryIO, str]:
     """
     backup_type: BackupHistory.BackupType.FULL | INCREMENTAL
-    Returns (zip_bytes, filename) — a zip containing exactly one YAML
-    fixture file. Raises on failure (view logs the BackupHistory row
-    either way, via try/except around this call).
+    Returns (zip_file, filename) — an open, rewound binary temp file holding
+    a zip with exactly one YAML fixture file (the caller must close it —
+    FileResponse does). Raises on failure (BackupHistory failure row is
+    written here either way).
     """
     from django.utils import timezone
 
@@ -165,7 +216,7 @@ def run_local_backup(*, backup_type: str, user) -> tuple[bytes, str]:
         # if this fails, the failure path below runs instead, and neither
         # BackupHistory nor BackupFlow claims a backup that was never
         # actually produced.
-        zip_bytes = _zip_single_file(inner_filename=f"{base_name}.yaml", content=collected["fixture_yaml"])
+        zip_file = _zip_chunks_to_tempfile(inner_filename=f"{base_name}.yaml", chunks=collected["fixture_chunks"])
     except Exception as exc:
         BackupHistory.objects.create(
             backup_type=backup_type, destination=BackupHistory.Destination.LOCAL,
@@ -182,7 +233,7 @@ def run_local_backup(*, backup_type: str, user) -> tuple[bytes, str]:
     flow.local_last_backup_at = as_of
     flow.save(update_fields=["local_last_backup_at"])
 
-    return zip_bytes, f"{base_name}.zip"
+    return zip_file, f"{base_name}.zip"
 
 
 # ---------------------------------------------------------------------------
@@ -295,10 +346,11 @@ def run_remote_backup(*, backup_type: str, user) -> dict:
 
         with transaction.atomic(using="backup_remote"):
             seen_pks = defaultdict(set)
-            for deserialized_obj in serializers.deserialize("yaml", collected["fixture_yaml"]):
-                obj = deserialized_obj.object
-                obj.save(using="backup_remote")
-                seen_pks[type(obj)].add(obj.pk)
+            for chunk in collected["fixture_chunks"]:
+                for deserialized_obj in serializers.deserialize("yaml", chunk):
+                    obj = deserialized_obj.object
+                    obj.save(using="backup_remote")
+                    seen_pks[type(obj)].add(obj.pk)
 
             if backup_type == BackupHistory.BackupType.FULL:
                 # A full backup should leave the remote as an exact mirror,

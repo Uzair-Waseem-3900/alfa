@@ -2,7 +2,7 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from django.http import HttpResponse
+from django.http import FileResponse
 
 from .models import BackupHistory
 from .permissions import IsAdminOrSuperuser
@@ -48,13 +48,13 @@ class _LocalBackupView(APIView):
 
     def post(self, request):
         try:
-            zip_bytes, filename = run_local_backup(backup_type=self.backup_type, user=request.user)
+            zip_file, filename = run_local_backup(backup_type=self.backup_type, user=request.user)
         except Exception as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        response = HttpResponse(zip_bytes, content_type="application/zip")
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
-        return response
+        # FileResponse streams the temp file from disk and closes (= deletes) it
+        # when done — the zip never sits in memory.
+        return FileResponse(zip_file, as_attachment=True, filename=filename, content_type="application/zip")
 
 
 class FullLocalBackupView(_LocalBackupView):

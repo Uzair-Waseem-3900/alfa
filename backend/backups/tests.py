@@ -73,10 +73,10 @@ class LocalBackupTests(TestCase):
         self.admin = make_admin()
 
     def test_full_backup_produces_zip_and_advances_watermark(self):
-        zip_bytes, filename = run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=self.admin)
+        zip_file, filename = run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=self.admin)
 
         self.assertTrue(filename.startswith("backup-full-"))
-        with zipfile.ZipFile(BytesIO(zip_bytes)) as zf:
+        with zip_file, zipfile.ZipFile(zip_file) as zf:
             self.assertEqual(len(zf.namelist()), 1)
             content = zf.read(zf.namelist()[0]).decode()
             self.assertIn("users.user", content)
@@ -91,17 +91,19 @@ class LocalBackupTests(TestCase):
         self.assertIsNotNone(flow.local_last_backup_at)
 
     def test_incremental_with_no_prior_backup_degrades_to_full(self):
-        _, filename = run_local_backup(backup_type=BackupHistory.BackupType.INCREMENTAL, user=self.admin)
+        zip_file, filename = run_local_backup(backup_type=BackupHistory.BackupType.INCREMENTAL, user=self.admin)
+        zip_file.close()
         self.assertTrue(filename.startswith("backup-full-"))
         history = BackupHistory.objects.get()
         self.assertEqual(history.backup_type, BackupHistory.BackupType.FULL)
         self.assertIsNone(history.covers_from)
 
     def test_second_incremental_only_covers_since_last_watermark(self):
-        run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=self.admin)
+        run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=self.admin)[0].close()
         first_watermark = BackupFlow.get_instance().local_last_backup_at
 
-        _, filename = run_local_backup(backup_type=BackupHistory.BackupType.INCREMENTAL, user=self.admin)
+        zip_file, filename = run_local_backup(backup_type=BackupHistory.BackupType.INCREMENTAL, user=self.admin)
+        zip_file.close()
         self.assertTrue(filename.startswith("backup-incremental-"))
 
         history = BackupHistory.objects.order_by("-created_at").first()
@@ -119,11 +121,97 @@ class LocalBackupTests(TestCase):
         self.assertIsNone(BackupFlow.get_instance().local_last_backup_at)
 
 
+class ChunkedFixtureTests(TestCase):
+    """The streamed output must be byte-for-byte the single-call fixture."""
+
+    def setUp(self):
+        self.admin = make_admin()
+        for i in range(7):
+            make_normal_user(email=f"u{i}@example.com")
+
+    def _single_call_yaml(self, as_of):
+        from django.core import serializers
+        from itertools import chain
+        from .services import _base_queryset, _get_timestamp_field, _iter_backup_models
+
+        querysets = []
+        for model in _iter_backup_models():
+            qs = _base_queryset(model)
+            ts = _get_timestamp_field(model)
+            if ts:
+                qs = qs.filter(**{f"{ts}__lte": as_of})
+            if qs.exists():
+                querysets.append(qs.order_by("pk"))
+        return serializers.serialize("yaml", chain(*querysets))
+
+    def test_chunked_output_identical_to_single_serialize_call(self):
+        as_of = timezone.now()
+        expected = self._single_call_yaml(as_of)
+        # Chunk size 3 forces several pages per model (9 users -> 3 pages).
+        with patch("backups.services._SERIALIZE_CHUNK_SIZE", 3):
+            collected = collect_backup_data(since=None, as_of=as_of)
+            chunks = list(collected["fixture_chunks"])
+        self.assertGreater(len(chunks), 3)
+        self.assertEqual("".join(chunks), expected)
+
+    def test_chunked_output_round_trips_through_loaddata(self):
+        import tempfile
+        from django.core.management import call_command
+
+        with patch("backups.services._SERIALIZE_CHUNK_SIZE", 3):
+            collected = collect_backup_data(since=None, as_of=timezone.now())
+            text = "".join(collected["fixture_chunks"])
+        expected_emails = set(User.objects.values_list("email", flat=True))
+
+        User.objects.all().delete()
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            f.write(text)
+        call_command("loaddata", f.name, verbosity=0)
+        import os
+        os.unlink(f.name)
+
+        self.assertEqual(set(User.objects.values_list("email", flat=True)), expected_emails)
+
+    def test_local_view_streams_valid_zip_download(self):
+        from .views import FullLocalBackupView
+
+        request = APIRequestFactory().post("/api/backups/full/local/")
+        force_authenticate(request, user=self.admin)
+        response = FullLocalBackupView.as_view()(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/zip")
+        self.assertIn("backup-full-", response["Content-Disposition"])
+        body = b"".join(response.streaming_content)
+        with zipfile.ZipFile(BytesIO(body)) as zf:
+            self.assertEqual(len(zf.namelist()), 1)
+            self.assertIn("users.user", zf.read(zf.namelist()[0]).decode())
+
+    def test_local_view_normal_user_gets_403(self):
+        from .views import FullLocalBackupView
+
+        request = APIRequestFactory().post("/api/backups/full/local/")
+        force_authenticate(request, user=make_normal_user("n2@example.com"))
+        self.assertEqual(FullLocalBackupView.as_view()(request).status_code, 403)
+
+    def test_failure_mid_stream_is_recorded_and_watermark_not_advanced(self):
+        def exploding_chunks(querysets):
+            yield "- model: x\n"
+            raise RuntimeError("mid-stream boom")
+
+        with patch("backups.services._iter_fixture_chunks", exploding_chunks):
+            with self.assertRaises(RuntimeError):
+                run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=self.admin)
+
+        self.assertEqual(BackupHistory.objects.get().status, BackupHistory.Status.FAILED)
+        self.assertIsNone(BackupFlow.get_instance().local_last_backup_at)
+
+
 class BackupHistoryListPermissionTests(TestCase):
     def test_admin_sees_history_newest_first(self):
         admin = make_admin()
-        run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=admin)
-        run_local_backup(backup_type=BackupHistory.BackupType.INCREMENTAL, user=admin)
+        run_local_backup(backup_type=BackupHistory.BackupType.FULL, user=admin)[0].close()
+        run_local_backup(backup_type=BackupHistory.BackupType.INCREMENTAL, user=admin)[0].close()
 
         request = APIRequestFactory().get("/api/backups/history/")
         force_authenticate(request, user=admin)

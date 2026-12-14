@@ -538,6 +538,9 @@ class StockMovementReportView(generics.ListAPIView):
         date      : YYYY-MM-DD — exact day
         date_from : YYYY-MM-DD — range start
         date_to   : YYYY-MM-DD — range end
+        sales_man_id / sales_man_link_name_id : scopes ONLY sold/sale-returned
+                    to that sales man's customers; purchased, purchase-
+                    returned, lost and found columns are 0 in this view.
         search    : matches product name or code. No search -> header
                     stats cover every product. With search -> header stats
                     are scoped to just the matching products, same set the
@@ -556,12 +559,14 @@ class StockMovementReportView(generics.ListAPIView):
         filters = ReportDateFilterSerializer(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         search = self.request.query_params.get("search")
-        return get_stock_movement_report_rows(**filters.validated_data, search=search)
+        return get_stock_movement_report_rows(
+            **filters.validated_data, **_get_sales_man_filters(self.request), search=search,
+        )
 
     def list(self, request, *args, **kwargs):
         queryset = self.get_queryset()
         search = request.query_params.get("search")
-        if _has_date_filter(request) or (search and search.strip()):
+        if _has_date_filter(request) or _has_sales_man_filter(request) or (search and search.strip()):
             # Sums the SAME rows list above — no second aggregation query.
             # Used to call get_stock_movement_report_stats(**filters, search)
             # here, which independently re-ran the full 6-table aggregation
@@ -992,16 +997,18 @@ class StockMovementReportPrintView(APIView):
         filters = filters_serializer.validated_data
         search = request.query_params.get("search")
 
-        rows_data = get_stock_movement_report_rows(**filters, search=search)
+        rows_data = get_stock_movement_report_rows(
+            **filters, **_get_sales_man_filters(request), search=search,
+        )
 
-        if _has_date_filter(request) or (search and search.strip()):
+        if _has_date_filter(request) or _has_sales_man_filter(request) or (search and search.strip()):
             stats = get_stock_movement_report_stats(rows_data)
         else:
             stats = get_stock_movement_report_stats_all_time()
 
         rows = StockMovementReportItemSerializer(rows_data, many=True).data
 
-        filter_description = _describe_filters(request.query_params)
+        filter_description = _describe_filters(request.query_params, supports_sales_man_filter=True)
         if search:
             filter_description += f" — Search: {search}"
 

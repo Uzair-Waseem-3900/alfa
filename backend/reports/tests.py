@@ -715,6 +715,52 @@ class SalesManReportFilterTests(ReportsTestBase):
         response = CustomerReturnsReportView.as_view()(request)
         self.assertEqual(response.data["stats"]["total_returns"], 1)
 
+    def test_stock_movement_report_scopes_sold_and_returned_only_by_sales_man(self):
+        product = self.make_stocked_product(stock=20)
+        inv_fsd = self._confirmed_invoice_for(self.cust_fsd, product, quantity=4)
+        self._confirmed_invoice_for(self.cust_loh, product, quantity=3)
+        self._confirmed_invoice_for(self.cust_os, product, quantity=5)
+
+        item = inv_fsd.items.first()
+        ret = create_return(
+            invoice_id=inv_fsd.id, items=[{"invoice_item_id": item.id, "quantity": 1}], user=self.admin,
+        )
+        for ri in ret.items.all():
+            set_return_item_shelf_allocations(
+                return_item_id=ri.id, allocations=[{"shelf_id": self.shelf.id, "quantity": ri.quantity}],
+                user=self.admin,
+            )
+        accept_return(return_id=ret.id, user=self.admin)
+
+        def fetch(params):
+            request = self.factory.get("/reports/stock-movement/", params)
+            force_authenticate(request, user=self.admin)
+            return StockMovementReportView.as_view()(request)
+
+        # sm1 owns FSD (4 sold, 1 returned) + LOH (3 sold); purchased/lost/found are zeroed.
+        response = fetch({"sales_man_id": self.sm1.id})
+        self.assertEqual(response.status_code, 200)
+        stats = response.data["stats"]
+        self.assertEqual(stats["total_sold"], 7)
+        self.assertEqual(stats["total_sale_returned"], 1)
+        self.assertEqual(stats["total_purchased"], 0)
+        self.assertEqual(stats["total_purchase_returned"], 0)
+        self.assertEqual(stats["total_lost"], 0)
+        self.assertEqual(stats["total_found"], 0)
+
+        # Narrowed by link name — only FSD.
+        response = fetch({"sales_man_id": self.sm1.id, "sales_man_link_name_id": self.link_fsd.id})
+        self.assertEqual(response.data["stats"]["total_sold"], 4)
+
+        # A sales man with no sales yields no rows.
+        sm3 = create_sales_man(name="sale_man_3", code="SM3", user=self.admin)
+        response = fetch({"sales_man_id": sm3.id})
+        self.assertEqual(response.data["count"], 0)
+
+        # Combines with a date filter (AND).
+        response = fetch({"sales_man_id": self.sm1.id, "date": "2000-01-01"})
+        self.assertEqual(response.data["count"], 0)
+
     def test_profit_margin_report_gross_and_net_stay_scoped_together(self):
         """
         Regression guard: sales_man_id must reach BOTH halves of the profit

@@ -122,7 +122,7 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], onApply, onRe
                             <Input
                                 key={filter.name}
                                 label={filter.label}
-                                type="date"
+                                type={filter.type || 'date'}
                                 value={dateValues[filter.name]}
                                 onChange={(e) => handleDateChange(filter.name, e.target.value)}
                             />

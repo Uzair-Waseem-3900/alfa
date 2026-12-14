@@ -10,7 +10,7 @@ import { extractErrorMessage } from '../../utils/errorMessage';
 import Card from '../../components/ui/Card';
 import Table from '../../components/ui/Table';
 import Button from '../../components/ui/Button';
-import FilterBar from '../../components/ui/FilterBar';
+import SalesManReportFilterBar from '../../components/reports/SalesManReportFilterBar';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import Pagination from '../../components/ui/Pagination';
 import BackLink from '../../components/ui/BackLink';
@@ -96,6 +96,11 @@ const StockMovementReportPage = () => {
                 <p className="text-neutral-500 mt-1">
                     How much of each product was purchased, returned to suppliers, sold, returned by customers, lost, and found.
                 </p>
+                {(filters.sales_man_id || filters.sales_man_link_name_id) && (
+                    <p className="text-sm text-warning-600 mt-1">
+                        Sales man filter applies to Sold and Sale Returned only — Purchased, Purchase Returned, Lost and Found show 0.
+                    </p>
+                )}
             </div>
 
             <div className="space-y-4">
@@ -114,8 +119,8 @@ const StockMovementReportPage = () => {
                 </div>
 
                 {showFilters && (
-                    <FilterBar
-                        filters={filterConfig}
+                    <SalesManReportFilterBar
+                        dateFilters={filterConfig}
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />

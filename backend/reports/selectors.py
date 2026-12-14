@@ -795,6 +795,7 @@ def _stock_movement_date_filter(qs, *, field: str, date: str = None, date_from: 
 
 def _stock_movement_totals_by_product(
     *, date: str = None, date_from: str = None, date_to: str = None, search: str = None,
+    sales_man_id: str = None, sales_man_link_name_id: str = None,
 ) -> dict:
     """
     {product_id: {"total_purchased": x, "total_purchase_returned": x,
@@ -813,6 +814,12 @@ def _stock_movement_totals_by_product(
     """
     zero = 0
     totals = {}
+
+    # Sales-man scoping only exists on the two customer-facing sources (sold /
+    # sale-returned). When it is set, the other four sources (purchases,
+    # purchase returns, lost, found) have no sales man and are not queried at
+    # all (.none() issues no SQL) — their columns are 0 for a scoped view.
+    scoped = bool(_clean(sales_man_id) or _clean(sales_man_link_name_id))
 
     product_ids = None
     if _clean(search):
@@ -846,6 +853,8 @@ def _stock_movement_totals_by_product(
     purchased_qs = _stock_movement_date_filter(
         purchased_qs, field="order__confirmed_at", date=date, date_from=date_from, date_to=date_to,
     )
+    if scoped:
+        purchased_qs = purchased_qs.none()
     for row in purchased_qs.values("product_id").annotate(total=Coalesce(Sum("quantity"), zero)):
         _add(row["product_id"], "total_purchased", row["total"])
 
@@ -858,6 +867,8 @@ def _stock_movement_totals_by_product(
     purchase_returned_qs = _stock_movement_date_filter(
         purchase_returned_qs, field="return_record__accepted_at", date=date, date_from=date_from, date_to=date_to,
     )
+    if scoped:
+        purchase_returned_qs = purchase_returned_qs.none()
     for row in purchase_returned_qs.values("purchase_item__product_id").annotate(total=Coalesce(Sum("quantity"), zero)):
         _add(row["purchase_item__product_id"], "total_purchase_returned", row["total"])
 
@@ -867,6 +878,10 @@ def _stock_movement_totals_by_product(
     ).exclude(invoice__status="draft")
     if product_ids is not None:
         sold_qs = sold_qs.filter(product_id__in=product_ids)
+    if _clean(sales_man_id):
+        sold_qs = sold_qs.filter(invoice__customer__sales_man_id=_clean(sales_man_id))
+    if _clean(sales_man_link_name_id):
+        sold_qs = sold_qs.filter(invoice__customer__sales_man_link_name_id=_clean(sales_man_link_name_id))
     sold_qs = _stock_movement_date_filter(
         sold_qs, field="invoice__confirmed_at", date=date, date_from=date_from, date_to=date_to,
     )
@@ -879,6 +894,12 @@ def _stock_movement_totals_by_product(
     )
     if product_ids is not None:
         sale_returned_qs = sale_returned_qs.filter(invoice_item__product_id__in=product_ids)
+    if _clean(sales_man_id):
+        sale_returned_qs = sale_returned_qs.filter(invoice_item__invoice__customer__sales_man_id=_clean(sales_man_id))
+    if _clean(sales_man_link_name_id):
+        sale_returned_qs = sale_returned_qs.filter(
+            invoice_item__invoice__customer__sales_man_link_name_id=_clean(sales_man_link_name_id),
+        )
     sale_returned_qs = _stock_movement_date_filter(
         sale_returned_qs, field="return_record__accepted_at", date=date, date_from=date_from, date_to=date_to,
     )
@@ -892,6 +913,8 @@ def _stock_movement_totals_by_product(
     lost_qs = _stock_movement_date_filter(
         lost_qs, field="record__created_at", date=date, date_from=date_from, date_to=date_to,
     )
+    if scoped:
+        lost_qs = lost_qs.none()
     for row in lost_qs.values("product_id").annotate(total=Coalesce(Sum("quantity"), zero)):
         _add(row["product_id"], "total_lost", row["total"])
 
@@ -906,6 +929,8 @@ def _stock_movement_totals_by_product(
         found_qs = found_qs.filter(recovered_at__gte=_clean(date_from))
     if _clean(date_to):
         found_qs = found_qs.filter(recovered_at__lte=_clean(date_to))
+    if scoped:
+        found_qs = found_qs.none()
     for row in found_qs.values("lost_item__product_id").annotate(total=Coalesce(Sum("quantity"), zero)):
         _add(row["lost_item__product_id"], "total_found", row["total"])
 
@@ -947,9 +972,14 @@ def get_stock_movement_report_rows(
     date_from : str = None,
     date_to   : str = None,
     search    : str = None,
+    sales_man_id           : str = None,
+    sales_man_link_name_id : str = None,
 ) -> list:
     """
     One row per product with at least one nonzero movement in scope.
+    A sales man / link name filter forces the live path and scopes ONLY
+    sold/sale-returned (the other four columns are 0 — see
+    _stock_movement_totals_by_product).
     No filter -> reads ProductStockMovement directly (O(1) per row, bounded
     by today's product count — same exception Inventory Valuation uses).
     Any date filter -> live aggregation for that window (see above).
@@ -958,8 +988,9 @@ def get_stock_movement_report_rows(
     from purchases.models import Product, ProductStockMovement
 
     has_date_filter = bool(_clean(date) or _clean(date_from) or _clean(date_to))
+    has_sales_man_filter = bool(_clean(sales_man_id) or _clean(sales_man_link_name_id))
 
-    if not has_date_filter:
+    if not has_date_filter and not has_sales_man_filter:
         qs = ProductStockMovement.objects.select_related("product").filter(
             Q(total_purchased__gt=0) | Q(total_purchase_returned__gt=0) |
             Q(total_sold__gt=0) | Q(total_sale_returned__gt=0) |
@@ -983,7 +1014,10 @@ def get_stock_movement_report_rows(
             for row in qs
         ]
 
-    totals = _stock_movement_totals_by_product(date=date, date_from=date_from, date_to=date_to, search=search)
+    totals = _stock_movement_totals_by_product(
+        date=date, date_from=date_from, date_to=date_to, search=search,
+        sales_man_id=sales_man_id, sales_man_link_name_id=sales_man_link_name_id,
+    )
     return _stock_movement_rows_from_totals(totals)
 
 

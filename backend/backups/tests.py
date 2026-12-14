@@ -207,6 +207,111 @@ class ChunkedFixtureTests(TestCase):
         self.assertIsNone(BackupFlow.get_instance().local_last_backup_at)
 
 
+class RestoreWithoutLogTests(TestCase):
+    """restore_full_backup_without_log's loader."""
+
+    def setUp(self):
+        from cash_flow.services import create_expense_category
+        from django.contrib.auth.models import Group
+
+        self.admin = make_admin()
+        self.group = Group.objects.create(name="restore-test-group")
+        self.admin.groups.add(self.group)
+        for i in range(4):
+            create_expense_category(name=f"Cat {i}", user=self.admin)
+
+    def _dump(self, as_of):
+        return "".join(collect_backup_data(since=None, as_of=as_of)["fixture_chunks"])
+
+    def _write(self, text):
+        import tempfile
+        f = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8")
+        f.write(text)
+        f.close()
+        self.addCleanup(lambda: __import__("os").unlink(f.name))
+        return f.name
+
+    def test_restore_is_identical_to_original_including_timestamps_and_m2m(self):
+        from cash_flow.models import ExpenseCategory
+        from .management.commands.restore_full_backup_without_log import load_fixture_file
+
+        as_of = timezone.now()
+        original = self._dump(as_of)
+        path = self._write(original)
+
+        # Change rows (exercises the overwrite path) and delete some (insert path).
+        User.objects.update(first_name="CHANGED")
+        self.admin.groups.clear()
+        ExpenseCategory.objects.all().delete()
+
+        with patch("backups.management.commands.restore_full_backup_without_log.ROWS_PER_BATCH", 2):
+            # small batches => many batches + runs of the same model split across them
+            loaded = load_fixture_file(path)
+
+        self.assertGreater(loaded, 0)
+        self.assertEqual(self._dump(as_of), original)  # byte-identical: values, auto_now timestamps, M2M
+        self.assertEqual(list(self.admin.groups.values_list("name", flat=True)), ["restore-test-group"])
+
+    def test_no_activity_events_written_and_signals_reconnected(self):
+        from activity_log.models import ActivityEvent
+        from activity_log import tracking
+        from django.apps import apps
+        from django.db.models.signals import post_save
+        from .management.commands.restore_full_backup_without_log import (
+            activity_log_signals_disconnected, load_fixture_file,
+        )
+
+        path = self._write(self._dump(timezone.now()))
+        before = ActivityEvent.objects.count()
+
+        with activity_log_signals_disconnected():
+            load_fixture_file(path)
+
+        self.assertEqual(ActivityEvent.objects.count(), before)
+        # Every tracked model's receiver is back afterward.
+        for app_label, model_name in tracking.TRACKED_MODELS:
+            try:
+                model = apps.get_model(app_label, model_name)
+            except LookupError:
+                continue
+            self.assertTrue(post_save.has_listeners(model), f"post_save not reconnected for {app_label}.{model_name}")
+
+    def test_signals_reconnected_even_when_load_fails(self):
+        from django.apps import apps
+        from django.db.models.signals import post_save
+        from .management.commands.restore_full_backup_without_log import (
+            activity_log_signals_disconnected, load_fixture_file,
+        )
+        from django.core.management.base import CommandError
+
+        bad = self._write("not: a fixture list\n")
+        with self.assertRaises(CommandError):
+            with activity_log_signals_disconnected():
+                load_fixture_file(bad)
+        self.assertTrue(post_save.has_listeners(apps.get_model("cash_flow", "expensecategory")))
+
+    def test_empty_file_is_rejected(self):
+        from django.core.management.base import CommandError
+        from .management.commands.restore_full_backup_without_log import load_fixture_file
+
+        with self.assertRaises(CommandError):
+            load_fixture_file(self._write(""))
+
+    def test_failure_rolls_back_everything(self):
+        from cash_flow.models import ExpenseCategory
+        from django.core.management.base import CommandError
+        from .management.commands.restore_full_backup_without_log import load_fixture_file
+
+        good = self._dump(timezone.now())
+        # A valid first batch followed by garbage in a later batch.
+        path = self._write(good + "- model: no.such_model\n  pk: 1\n  fields: {}\n")
+        ExpenseCategory.objects.all().delete()
+        with patch("backups.management.commands.restore_full_backup_without_log.ROWS_PER_BATCH", 2):
+            with self.assertRaises(Exception):
+                load_fixture_file(path)
+        self.assertEqual(ExpenseCategory.objects.count(), 0)  # nothing from the good batches stuck
+
+
 class BackupHistoryListPermissionTests(TestCase):
     def test_admin_sees_history_newest_first(self):
         admin = make_admin()

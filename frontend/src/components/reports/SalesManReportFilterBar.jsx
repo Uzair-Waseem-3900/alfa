@@ -17,7 +17,7 @@ import { salesManApi } from '../../services/salesManApi';
 // so the 4 report pages barely change to adopt this.
 // Optional `extraSelects` ([{ name, label, placeholder, options: [{value,label}] }])
 // adds page-specific selects (e.g. the Returns list's Status) sent under their `name`.
-const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], onApply, onReset, className = '' }) => {
+const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan = true, onApply, onReset, className = '' }) => {
     const [isExpanded, setIsExpanded] = useState(true);
     const [dateValues, setDateValues] = useState(
         dateFilters.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}),
@@ -33,11 +33,14 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], onApply, onRe
     const [linkNamesLoading, setLinkNamesLoading] = useState(false);
 
     useEffect(() => {
+        // The sales-man list endpoint is admin-only — callers for non-admins
+        // pass showSalesMan={false}, so don't even request it.
+        if (!showSalesMan) return;
         // Bounded dataset (number of sales men employed) — one page is enough.
         salesManApi.salesMen.getAll({ page_size: 500 }).then((data) => {
             setSalesMen(Array.isArray(data) ? data : data?.results || []);
         }).catch(() => setSalesMen([]));
-    }, []);
+    }, [showSalesMan]);
 
     const fetchLinkNames = useCallback(async (forSalesManId) => {
         setLinkNamesLoading(true);
@@ -137,13 +140,15 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], onApply, onRe
                                 placeholder={f.placeholder}
                             />
                         ))}
-                        <Select
-                            label="Sales Man"
-                            value={salesManId}
-                            onChange={handleSalesManChange}
-                            options={salesMen.map((sm) => ({ value: sm.id, label: `${sm.name} (${sm.code})` }))}
-                            placeholder="All Sales Men"
-                        />
+                        {showSalesMan && (
+                            <Select
+                                label="Sales Man"
+                                value={salesManId}
+                                onChange={handleSalesManChange}
+                                options={salesMen.map((sm) => ({ value: sm.id, label: `${sm.name} (${sm.code})` }))}
+                                placeholder="All Sales Men"
+                            />
+                        )}
                         <Select
                             label="Sales Man Link Name"
                             value={linkNameId}
@@ -183,6 +188,7 @@ SalesManReportFilterBar.propTypes = {
             })).isRequired,
         }),
     ),
+    showSalesMan: PropTypes.bool,
     onApply: PropTypes.func.isRequired,
     onReset: PropTypes.func.isRequired,
     className: PropTypes.string,

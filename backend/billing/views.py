@@ -1,4 +1,4 @@
-from rest_framework import generics, status
+from rest_framework import generics, serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
@@ -578,6 +578,13 @@ class AllReturnsView(generics.ListAPIView):
 
     def get_queryset(self):
         p = self.request.query_params
+        # An unparseable `date` must be a clean 400, not silently ignored
+        # (which would return every return).
+        if p.get("date"):
+            try:
+                serializers.DateField().run_validation(p.get("date"))
+            except serializers.ValidationError:
+                raise ValidationError({"date": "Enter a valid date in YYYY-MM-DD format."})
         return get_all_returns(
             reference     = p.get("reference"),
             bill_number   = p.get("bill_number"),

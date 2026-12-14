@@ -2354,3 +2354,17 @@ class ReturnValuationTests(BillingTestBase):
         with CaptureQueriesContext(connection) as many:
             call_command("backfill_return_valuation", stdout=StringIO())
         self.assertEqual(len(one), len(many))
+
+
+class AllReturnsDateParamTests(BillingTestBase):
+    def _get(self, params):
+        from .views import AllReturnsView
+        request = APIRequestFactory().get("/billing/returns/", params)
+        force_authenticate(request, user=self.admin)
+        return AllReturnsView.as_view()(request)
+
+    def test_invalid_date_is_400_not_silently_ignored(self):
+        self.assertEqual(self._get({"date": "garbage"}).status_code, 400)
+
+    def test_valid_date_is_accepted(self):
+        self.assertEqual(self._get({"date": "2026-05-01"}).status_code, 200)

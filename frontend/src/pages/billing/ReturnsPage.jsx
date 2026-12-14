@@ -187,6 +187,7 @@ const ReturnsPage = () => {
                     <SalesManReportFilterBar
                         dateFilters={dateFilterConfig}
                         extraSelects={extraSelects}
+                        showSalesMan={isAdmin}
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />

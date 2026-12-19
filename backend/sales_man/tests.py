@@ -473,3 +473,16 @@ class InvoiceListSalesManFilterTests(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             self._get(V, {"sales_man_id": self.sm1.id, "sales_man_link_name_id": self.l1a.id})
         self.assertLessEqual(len(ctx), 8, [q["sql"][:80] for q in ctx])
+
+
+    def test_payment_status_unpaid_plus_partial(self):
+        from billing.views import InvoiceListCreateView as V, InvoiceSummaryView
+        Invoice.objects.filter(bill_number="BILL-F-a").update(payment_status="unpaid")
+        Invoice.objects.filter(bill_number="BILL-F-b").update(payment_status="partial")
+        Invoice.objects.filter(bill_number="BILL-F-c").update(payment_status="paid")
+        self.assertEqual(self._ids(V, {"payment_status": "unpaid,partial", "status": "confirmed"}), {"BILL-F-a", "BILL-F-b"})
+        self.assertEqual(self._ids(V, {"payment_status": "paid", "status": "confirmed"}), {"BILL-F-c"})
+        resp = self._get(InvoiceSummaryView, {"scope": "confirmed", "payment_status": "unpaid,partial"})
+        self.assertEqual(resp.data["count"], 2)
+        from billing.views import AllOutstandingInvoicesView
+        self.assertEqual(self._ids(AllOutstandingInvoicesView, {"payment_status": "unpaid,partial"}), {"BILL-F-a", "BILL-F-b"})

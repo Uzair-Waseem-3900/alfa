@@ -32,6 +32,7 @@ const extraSelects = [
         options: [
             { value: 'unpaid', label: 'Unpaid' },
             { value: 'partial', label: 'Partial' },
+            { value: 'unpaid,partial', label: 'Unpaid + Partial' },
             { value: 'paid', label: 'Paid' },
         ],
     },

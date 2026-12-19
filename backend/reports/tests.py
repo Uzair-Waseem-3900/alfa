@@ -890,6 +890,20 @@ class InvoicesReportPaymentStatusFilterTests(ReportsTestBase):
             # Stats follow the filtered set, not the all-time total.
             self.assertEqual(response.data["stats"]["total_invoices"], 1)
 
+    def test_unpaid_plus_partial(self):
+        response = self._get({"payment_status": "unpaid,partial"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {r["id"] for r in response.data["results"]},
+            {self.inv["unpaid"].id, self.inv["partial"].id},
+        )
+        self.assertEqual(response.data["stats"]["total_invoices"], 2)
+        from .views import InvoicesReportPrintView
+        self.assertEqual(
+            self._get({"payment_status": "unpaid,partial"}, view=InvoicesReportPrintView).status_code, 200,
+        )
+        self.assertEqual(self._get({"payment_status": "paid,partial"}).status_code, 400)
+
     def test_no_param_unchanged(self):
         response = self._get({})
         self.assertEqual(len(response.data["results"]), 3)

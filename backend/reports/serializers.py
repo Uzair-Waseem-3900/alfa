@@ -53,7 +53,7 @@ class ReportSalesManFilterSerializer(serializers.Serializer):
 
 class InvoiceReportPaymentStatusFilterSerializer(serializers.Serializer):
     payment_status = serializers.ChoiceField(
-        choices=["unpaid", "partial", "paid"], required=False,
+        choices=["unpaid", "partial", "paid", "unpaid,partial"], required=False,
     )
 
 

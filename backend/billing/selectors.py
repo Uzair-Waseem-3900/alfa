@@ -462,6 +462,15 @@ def _clean(value):
     return stripped if stripped else None
 
 
+def _payment_status_values(value):
+    """
+    Splits a payment_status filter value into a list — "unpaid,partial" ->
+    ["unpaid", "partial"]. A single value yields a one-item list, so
+    `payment_status__in=` behaves exactly like the old exact match for it.
+    """
+    return [part.strip() for part in _clean(value).split(",") if part.strip()]
+
+
 def _apply_invoice_filters(
     qs,
     *,
@@ -539,7 +548,7 @@ def _apply_invoice_filters(
         end = _next_day_start(_clean(date_to))
         qs = qs.filter(created_at__lt=end) if end else qs.filter(created_at__date__lte=_clean(date_to))
     if _clean(payment_status):
-        qs = qs.filter(payment_status=_clean(payment_status))
+        qs = qs.filter(payment_status__in=_payment_status_values(payment_status))
     if _clean(min_amount):
         qs = qs.filter(grand_total__gte=_clean(min_amount))
     if _clean(max_amount):
@@ -606,7 +615,7 @@ def _apply_outstanding_filters(
     if _clean(customer_code):
         qs = qs.filter(search_q(_clean(customer_code), "customer__code"))
     if _clean(payment_status):
-        qs = qs.filter(payment_status=_clean(payment_status))
+        qs = qs.filter(payment_status__in=_payment_status_values(payment_status))
     if _clean(date_from):
         start = _day_start(_clean(date_from))
         qs = qs.filter(created_at__gte=start) if start else qs.filter(created_at__date__gte=_clean(date_from))

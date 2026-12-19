@@ -65,7 +65,7 @@ def get_invoices_report_queryset(
     customer__sales_man_link_name_id are both indexed FKs on Customer
     (sales_man/models.py), so this is a normal indexed join, not a scan.
 
-    payment_status (unpaid | partial | paid) is an optional exact match on the
+    payment_status (unpaid | partial | paid, or "unpaid,partial") is an optional match on the
     invoice's own payment_status; it combines (AND) with every other filter.
     """
     qs = Invoice.objects.filter(is_deleted=False, is_data_entry=False).exclude(
@@ -79,7 +79,7 @@ def get_invoices_report_queryset(
     if _clean(payment_status):
         # Exact match on a 3-value column; always combined with the indexed
         # confirmed_at / customer FK filters, so no standalone index needed.
-        qs = qs.filter(payment_status=_clean(payment_status))
+        qs = qs.filter(payment_status__in=[v for v in _clean(payment_status).split(",") if v])
 
     return _apply_datetime_range_filter(qs, field="confirmed_at", date=date, date_from=date_from, date_to=date_to)
 

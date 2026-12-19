@@ -114,7 +114,7 @@ class InvoicesReportView(generics.ListAPIView):
         date      : YYYY-MM-DD — exact day
         date_from : YYYY-MM-DD — range start
         date_to   : YYYY-MM-DD — range end
-        payment_status : unpaid | partial | paid (optional, ANDed with the rest)
+        payment_status : unpaid | partial | paid | unpaid,partial (optional, ANDed with the rest)
 
     Response (paginated):
         {"count": int, "total_pages": int, "current_page": int, "page_size": int,
@@ -728,8 +728,8 @@ def _describe_filters(
 
     if supports_payment_status_filter:
         payment_status = query_params.get("payment_status")
-        if payment_status in ("unpaid", "partial", "paid"):
-            parts.append(f"Payment status: {payment_status.title()}")
+        if payment_status in ("unpaid", "partial", "paid", "unpaid,partial"):
+            parts.append(f"Payment status: {payment_status.replace(',', ' + ').title()}")
 
     return " — ".join(parts) if parts else "All records — no filter applied"
 

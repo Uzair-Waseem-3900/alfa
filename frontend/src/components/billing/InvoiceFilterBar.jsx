@@ -125,6 +125,7 @@ const InvoiceFilterBar = ({ onApply, onReset, filters, showSalesManFilters = fal
                                 { value: '', label: 'All Payment Status' },
                                 { value: 'unpaid', label: 'Unpaid' },
                                 { value: 'partial', label: 'Partial' },
+                                { value: 'unpaid,partial', label: 'Unpaid + Partial' },
                                 { value: 'paid', label: 'Paid' },
                             ]}
                         />

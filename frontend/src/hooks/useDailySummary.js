@@ -6,6 +6,9 @@ import { extractErrorMessage } from '../utils/errorMessage';
 // 60s — but only while the tab is visible — and immediately when the tab
 // regains focus. Closed days never poll: their figures can't change.
 export const DAILY_SUMMARY_REFRESH_MS = 60000;
+// Tab-focus refreshes are skipped if the data is fresher than this, so rapid
+// tab switching can't fire a burst of 4 requests each time.
+const FOCUS_REFRESH_MIN_AGE_MS = 15000;
 
 // Summary headers for one day. Also owns a `refreshToken` counter that the
 // paginated list sections watch, so one refresh (auto or manual) re-fetches
@@ -18,9 +21,11 @@ export const useDailySummary = (date, autoRefresh) => {
     const [lastUpdated, setLastUpdated] = useState(null);
     // Guards against a slow response for a previous date overwriting a newer one.
     const requestId = useRef(0);
+    const lastFetchAt = useRef(0);
 
     const load = useCallback(async (silent) => {
         const id = ++requestId.current;
+        lastFetchAt.current = Date.now();
         if (!silent) setLoading(true);
         try {
             const response = await reportsApi.dailySummary.get({ date });
@@ -53,11 +58,17 @@ export const useDailySummary = (date, autoRefresh) => {
         const tick = () => {
             if (document.visibilityState === 'visible') refresh();
         };
+        const onVisible = () => {
+            if (document.visibilityState === 'visible'
+                && Date.now() - lastFetchAt.current > FOCUS_REFRESH_MIN_AGE_MS) {
+                refresh();
+            }
+        };
         const interval = setInterval(tick, DAILY_SUMMARY_REFRESH_MS);
-        document.addEventListener('visibilitychange', tick);
+        document.addEventListener('visibilitychange', onVisible);
         return () => {
             clearInterval(interval);
-            document.removeEventListener('visibilitychange', tick);
+            document.removeEventListener('visibilitychange', onVisible);
         };
     }, [autoRefresh, refresh]);
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Printer, Receipt, Wallet, Undo2, CircleCheck,
@@ -19,10 +19,6 @@ import InlineAlert from '../../components/ui/InlineAlert';
 import EmptyState from '../../components/ui/EmptyState';
 import SummaryTile from '../../components/reports/SummaryTile';
 import DailySummarySection from '../../components/reports/DailySummarySection';
-
-// Fallback first day until the API reports the real one (start_date) — mirrors
-// reports.models.DAILY_SUMMARY_START_DATE.
-const DEFAULT_START_DATE = '2026-12-20';
 
 const rs = (value) =>
     `Rs. ${Number(value || 0).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -86,12 +82,14 @@ const DailySummaryReportPage = () => {
     const isToday = date === today;
     const { data, error, initialLoading, refreshToken, lastUpdated, refresh } = useDailySummary(date, isToday);
 
-    const START_DATE = data?.start_date || DEFAULT_START_DATE;
+    // Real first day comes from the API (settings.DAILY_SUMMARY_START_DATE).
+    const START_DATE = data?.start_date;
 
-    if (!isAdmin) {
-        navigate('/dashboard');
-        return null;
-    }
+    useEffect(() => {
+        if (!isAdmin) navigate('/dashboard', { replace: true });
+    }, [isAdmin, navigate]);
+
+    if (!isAdmin) return null;
 
     const handlePrint = async () => {
         setPrinting(true);
@@ -107,7 +105,7 @@ const DailySummaryReportPage = () => {
     // The date input can be typed into freely — clamp to the valid window.
     const handleDateChange = (value) => {
         if (!value) return;
-        setDate(value < START_DATE ? START_DATE : value > today ? today : value);
+        setDate(START_DATE && value < START_DATE ? START_DATE : value > today ? today : value);
     };
 
     const prevDate = data?.prev_date;
@@ -133,7 +131,7 @@ const DailySummaryReportPage = () => {
                 <div className="flex flex-wrap items-center gap-3">
                     <Button
                         variant="secondary" icon={ChevronLeft} aria-label="Previous day"
-                        disabled={!prevDate || date === START_DATE}
+                        disabled={!prevDate}
                         onClick={() => prevDate && setDate(prevDate)}
                     />
                     <input

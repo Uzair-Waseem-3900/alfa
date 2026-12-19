@@ -14,9 +14,10 @@ from billing.services import ADVANCE_PAYMENT_NOTE
 from payment_methods.models import PaymentAllocation, PaymentMethod
 from users.models import User
 
-from .models import DAILY_SUMMARY_START_DATE, DailySummary
+from .models import DailySummary
+from . import services
 from .selectors import compute_day_figures, get_daily_summary
-from .services import catch_up_daily_summaries, rebuild_daily_summary
+from .services import catch_up_daily_summaries, freeze_days
 from .views import (
     DailySummaryInvoicesView, DailySummaryPaymentsView, DailySummaryPrintView,
     DailySummaryReturnsView, DailySummaryView,
@@ -41,6 +42,15 @@ def at(day, hour=12, minute=0):
 
 class DailySummaryBase(TestCase):
     def setUp(self):
+        # Pin the launch date and the time of day so tests don't depend on the
+        # real settings value (lowered locally for manual testing) or the clock.
+        for target in ("reports.selectors", "reports.services", "reports.serializers"):
+            patcher = mock.patch(f"{target}.DAILY_SUMMARY_START_DATE", D20)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch("reports.services._seconds_into_local_day", return_value=3600)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.factory = APIRequestFactory()
         self.admin = User.objects.create_user(
             email="a@example.com", password="Adm1n-secret!", first_name="A", last_name="B", is_staff=True,
@@ -142,6 +152,18 @@ class ComputeDayFiguresTests(DailySummaryBase):
         self.assertEqual(f["cash_on_today_invoices"], 0)
         self.assertEqual(f["cash_on_previous_invoices"], 0)
 
+    def test_payment_on_data_entry_invoice_counts_as_previous_not_today(self):
+        real = self.invoice(D21, "1000")
+        opening = self.invoice(D21, "5000", data_entry=True)
+        self.payment(real, D21, "300")
+        self.payment(opening, D21, "100")
+        f = compute_day_figures(D21)
+        self.assertEqual(f["total_invoices_amount"], Decimal("1000"))   # data-entry excluded
+        self.assertEqual(f["cash_on_today_invoices"], Decimal("300"))   # not 400
+        self.assertEqual(f["cash_on_previous_invoices"], Decimal("100"))
+        self.assertEqual(f["total_cash_collected"], Decimal("400"))     # still matches Cash Collected report
+        self.assertEqual(f["total_invoices_amount"] - f["cash_on_today_invoices"], Decimal("700"))
+
     def test_deleted_payment_and_credit_note_excluded(self):
         inv = self.invoice(D21)
         self.payment(inv, D21, "100")
@@ -230,18 +252,77 @@ class CatchUpTests(DailySummaryBase):
         self.assertEqual(stored["total_invoices"], 1)
         self.assertEqual(stored["total_cash_collected"], 0)
 
-    def test_unique_race_is_a_noop_not_an_error(self):
-        # Another request froze day 20 between our "latest day" read and our write.
-        from . import services
-        DailySummary.objects.create(date=D20)
-        self.assertFalse(services._freeze_day(D20))
-        self.assertEqual(DailySummary.objects.filter(date=D20).count(), 1)
+    def test_race_with_another_request_is_a_noop_not_an_error(self):
+        # Another request freezes day 20 between our "which days are missing" read
+        # and our write — the unique constraint + ignore_conflicts make it a no-op.
+        real = services._rows_for
 
-    def test_rebuild_overwrites(self):
+        def racing(days):
+            rows = real(days)
+            DailySummary.objects.create(date=D20, total_invoices=7)
+            return rows
+
+        with fake_today(D22), mock.patch("reports.services._rows_for", side_effect=racing):
+            catch_up_daily_summaries()
+        self.assertEqual(DailySummary.objects.filter(date=D20).count(), 1)
+        self.assertEqual(DailySummary.objects.get(date=D20).total_invoices, 7)  # winner kept
+        self.assertTrue(DailySummary.objects.filter(date=D21).exists())
+
+    def test_force_rebuild_overwrites_and_plain_run_skips(self):
         DailySummary.objects.create(date=D21, total_invoices=99)
         self.invoice(D21, "10")
-        rebuild_daily_summary(D21)
+        self.assertEqual(freeze_days([D21]), 0)
+        self.assertEqual(DailySummary.objects.get(date=D21).total_invoices, 99)
+        self.assertEqual(freeze_days([D21], force=True), 1)
         self.assertEqual(DailySummary.objects.get(date=D21).total_invoices, 1)
+
+    def test_missing_middle_day_is_refilled(self):
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            DailySummary.objects.filter(date=D21).delete()
+            self.assertEqual(catch_up_daily_summaries(), 1)
+        self.assertEqual(DailySummary.objects.count(), 3)
+
+    def test_rows_before_start_date_are_ignored(self):
+        DailySummary.objects.create(date=D20 - datetime.timedelta(days=3))
+        with fake_today(D23):
+            self.assertEqual(catch_up_daily_summaries(), 3)  # 20, 21, 22 — nothing earlier
+        self.assertFalse(DailySummary.objects.filter(
+            date__gt=D20 - datetime.timedelta(days=3), date__lt=D20).exists())
+
+    def test_grace_window_after_midnight_delays_the_freeze(self):
+        with fake_today(D22), mock.patch("reports.services._seconds_into_local_day", return_value=120):
+            self.assertEqual(catch_up_daily_summaries(), 1)  # only day 20; day 21 ended <5 min ago
+        self.assertFalse(DailySummary.objects.filter(date=D21).exists())
+        with fake_today(D22), mock.patch("reports.services._seconds_into_local_day", return_value=400):
+            self.assertEqual(catch_up_daily_summaries(), 1)  # now day 21
+        self.assertTrue(DailySummary.objects.filter(date=D21).exists())
+
+    def test_each_day_gets_its_own_figures_when_frozen_together(self):
+        a, b = self.invoice(D20, "100"), self.invoice(D22, "300")
+        self.payment(a, D20, "40")
+        self.payment(b, D22, "300", splits=[(self.cash, "100"), (self.jazz, "200")])
+        self.ret(a, D21, "5")
+        with fake_today(D23 + datetime.timedelta(days=1)):
+            self.assertEqual(catch_up_daily_summaries(), 4)  # 20..23
+        rows = {r.date: r for r in DailySummary.objects.all()}
+        self.assertEqual((rows[D20].total_invoices, rows[D20].total_cash_collected), (1, Decimal("40")))
+        self.assertEqual((rows[D21].total_invoices, rows[D21].total_returns), (0, 1))
+        self.assertEqual(rows[D22].total_invoices_amount, Decimal("300"))
+        self.assertEqual({m["name"]: Decimal(m["amount"]) for m in rows[D22].payment_methods},
+                         {"Cash": Decimal("100"), "JazzCash": Decimal("200")})
+        self.assertEqual([(m["name"], Decimal(m["amount"])) for m in rows[D20].payment_methods],
+                         [("Cash", Decimal("40"))])
+        self.assertEqual(rows[D23].total_invoices, 0)
+
+    def test_freeze_query_count_is_fixed_regardless_of_gap(self):
+        inv = self.invoice(D21)
+        for _ in range(5):
+            self.payment(inv, D21, "10")
+        with fake_today(D20 + datetime.timedelta(days=31)):  # yesterday = D20+30 -> 31 missing days
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(catch_up_daily_summaries(), 31)
+        self.assertLessEqual(len(ctx), 14, [q["sql"][:70] for q in ctx])
 
 
 class GetDailySummaryTests(DailySummaryBase):
@@ -300,6 +381,25 @@ class DailySummaryApiTests(DailySummaryBase):
             self.assertEqual(self.get(DailySummaryView, {"date": "2026-12-19"}).status_code, 400)
             self.assertEqual(self.get(DailySummaryView, {"date": "2026-12-24"}).status_code, 400)
             self.assertEqual(self.get(DailySummaryPaymentsView, {"date": "2026-12-19"}).status_code, 400)
+
+    def test_report_survives_a_failing_catch_up(self):
+        self.invoice(D21, "10")
+        with fake_today(D23), mock.patch("reports.views.catch_up_daily_summaries", side_effect=RuntimeError("db down")):
+            r = self.get(DailySummaryView, {"date": "2026-12-21"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["total_invoices"], 1)  # computed live
+
+    def test_bad_date_is_rejected_before_any_catch_up_runs(self):
+        with fake_today(D23), mock.patch("reports.views.catch_up_daily_summaries") as catch_up:
+            self.assertEqual(self.get(DailySummaryView, {"date": "2026-12-01"}).status_code, 400)
+        catch_up.assert_not_called()
+
+    def test_payments_list_has_a_stable_order_within_one_day(self):
+        inv = self.invoice(D21)
+        ids = [self.payment(inv, D21, "1").id for _ in range(3)]
+        with fake_today(D23):
+            r = self.get(DailySummaryPaymentsView, {"date": "2026-12-21"})
+        self.assertEqual([p["id"] for p in r.data["results"]], sorted(ids, reverse=True))
 
     def test_non_admin_forbidden_everywhere(self):
         plain = User.objects.create_user(email="p@example.com", password="Us3r-secret!", first_name="P", last_name="U")

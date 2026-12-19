@@ -1,10 +1,9 @@
 import datetime
 
 from django.core.management.base import BaseCommand, CommandError
-from django.utils import timezone
 
-from reports.models import DAILY_SUMMARY_START_DATE, DailySummary
-from reports.services import rebuild_daily_summary, _freeze_day
+from reports.models import DAILY_SUMMARY_START_DATE
+from reports.services import freeze_days, last_freezable_day
 
 
 class Command(BaseCommand):
@@ -31,23 +30,14 @@ class Command(BaseCommand):
             raise CommandError(f"Invalid date '{value}' — use YYYY-MM-DD.")
 
     def handle(self, *args, **opts):
-        yesterday = timezone.localdate() - datetime.timedelta(days=1)
         start = max(self._parse(opts["date_from"], DAILY_SUMMARY_START_DATE), DAILY_SUMMARY_START_DATE)
-        end = min(self._parse(opts["date_to"], yesterday), yesterday)
+        end = min(self._parse(opts["date_to"], last_freezable_day()), last_freezable_day())
         if start > end:
             self.stdout.write("Nothing to do (no finished days in range).")
             return
 
-        existing = set(
-            DailySummary.objects.filter(date__gte=start, date__lte=end).values_list("date", flat=True)
-        )
-        written = skipped = 0
-        day = start
-        while day <= end:
-            if day in existing and not opts["force"]:
-                skipped += 1
-            else:
-                (rebuild_daily_summary if opts["force"] else _freeze_day)(day)
-                written += 1
-            day += datetime.timedelta(days=1)
-        self.stdout.write(self.style.SUCCESS(f"Done: {written} written, {skipped} skipped."))
+        days = [start + datetime.timedelta(days=i) for i in range((end - start).days + 1)]
+        written = freeze_days(days, force=opts["force"])
+        self.stdout.write(self.style.SUCCESS(
+            f"Done: {written} written, {len(days) - written} skipped."
+        ))

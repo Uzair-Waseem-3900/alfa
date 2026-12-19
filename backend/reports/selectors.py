@@ -1,8 +1,8 @@
 import datetime
 from decimal import Decimal
 
-from django.db.models import Count, DecimalField, F, Q, QuerySet, Sum
-from django.db.models.functions import Coalesce
+from django.db.models import Count, DecimalField, F, OuterRef, Q, QuerySet, Subquery, Sum
+from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
 from backend.search import search_q
@@ -130,9 +130,11 @@ def get_cash_collected_report_queryset(
     the invoice's customer (invoice__customer__...), combining with the date
     filters via AND — same reasoning as get_invoices_report_queryset.
     """
+    # "-id" tiebreaker: a single-day filter makes every row tie on payment_date,
+    # and an unstable order can repeat/skip rows across pages on Postgres.
     qs = Payment.objects.filter(
         is_deleted=False, amount__gt=0,
-    ).select_related("invoice__customer").order_by("-payment_date")
+    ).select_related("invoice__customer").order_by("-payment_date", "-id")
 
     if _clean(date):
         qs = qs.filter(payment_date=_clean(date))
@@ -1085,81 +1087,120 @@ def _money(value) -> Decimal:
     return value if value is not None else _ZERO
 
 
-def compute_day_figures(day: datetime.date) -> dict:
+def _zero_figures(day: datetime.date) -> dict:
+    return {
+        "date": day,
+        "total_invoices": 0, "total_invoices_amount": _ZERO,
+        "total_payments": 0, "total_cash_collected": _ZERO,
+        "advance_payments_count": 0, "advance_payments_amount": _ZERO,
+        "cash_on_today_invoices": _ZERO, "cash_on_previous_invoices": _ZERO,
+        "total_returns": 0, "total_returns_amount": _ZERO,
+        "payment_methods": [],
+    }
+
+
+def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
     """
-    Figures for one local calendar day, straight from live data. Used for BOTH
-    the live "today" read and the freeze (reports.services), so a frozen day
-    and its live preview can never differ.
+    {day: figures} for EVERY local calendar day in [start, end], from live
+    data, in a fixed 4 grouped queries however many days the range spans
+    (invoices, payments, returns, payment-method split). Days with no activity
+    come back as zeros.
 
-    Reuses the existing report selectors for the three headline numbers, so
-    these headers and the three paginated lists below the headers are always
-    filtered identically (invoices: confirmed_at, payments: payment_date,
-    returns: accepted_at — all already indexed, no __date cast).
+    This is the single implementation behind both the live "today" read and
+    the freeze (reports.services), so a frozen day and its live preview can
+    never differ. Reuses the existing report selectors for the three headline
+    numbers, so these figures and the paginated lists under the headers are
+    always filtered identically (invoices: confirmed_at, payments:
+    payment_date, returns: accepted_at — all indexed; the range is applied as
+    half-open bounds, the per-day grouping happens only on the rows that
+    survive that index range).
 
-    Cost: O(rows of that one day) — 4 queries (invoices, payments, returns,
-    method split), independent of history size.
-
-    total_cash_collected = advance + cash_on_today_invoices +
-    cash_on_previous_invoices. An advance is classified by itself (it is paid
-    on a draft, so there is no confirmation date to bucket it by) and counted
-    on the day it was received (payment_date).
+    Cash buckets: total = advance + today's invoices + previous invoices.
+      * advance  — an advance payment (paid on a draft, so no confirmation
+        date to bucket it by), counted on the day it was received.
+      * today's  — a non-advance payment on a real (non-data-entry) invoice
+        confirmed on the same local day as the payment.
+      * previous — everything else (the remainder), including payments on
+        data-entry (opening-balance) invoices.
     """
     from billing.services import ADVANCE_PAYMENT_NOTE  # lazy: billing.services is heavy
 
-    iso = day.isoformat()
-    day_start, day_end = _day_start(iso), _next_day_start(iso)
+    start_iso, end_iso = start.isoformat(), end.isoformat()
+    out, day = {}, start
+    while day <= end:
+        out[day] = _zero_figures(day)
+        day += datetime.timedelta(days=1)
 
-    inv = get_invoices_report_stats(get_invoices_report_queryset(date=iso))
-
-    payments_qs = get_cash_collected_report_queryset(date=iso)
-    is_advance = Q(note=ADVANCE_PAYMENT_NOTE)
-    pay = payments_qs.aggregate(
-        total_payments=Count("id"),
-        total=Sum("amount"),
-        advance_count=Count("id", filter=is_advance),
-        advance_amount=Sum("amount", filter=is_advance),
-        today_invoices=Sum(
-            "amount",
-            filter=~is_advance & Q(
-                invoice__confirmed_at__gte=day_start, invoice__confirmed_at__lt=day_end,
-            ),
-        ),
+    # --- invoices (confirmed_at) -------------------------------------------
+    invoices = (
+        get_invoices_report_queryset(date_from=start_iso, date_to=end_iso)
+        .order_by().annotate(day=TruncDate("confirmed_at")).values("day")
+        .annotate(n=Count("id"), total=Sum("grand_total"))
     )
-    total_cash   = _money(pay["total"])
-    advance_amt  = _money(pay["advance_amount"])
-    today_inv_amt = _money(pay["today_invoices"])
+    for row in invoices:
+        f = out[row["day"]]
+        f["total_invoices"], f["total_invoices_amount"] = row["n"], _money(row["total"])
 
-    ret = get_customer_returns_report_stats(get_customer_returns_report_queryset(date=iso))
+    # --- payments (payment_date) -------------------------------------------
+    payments_qs = get_cash_collected_report_queryset(date_from=start_iso, date_to=end_iso).order_by()
+    is_advance = Q(note=ADVANCE_PAYMENT_NOTE)
+    payments = (
+        payments_qs.annotate(invoice_day=TruncDate("invoice__confirmed_at"))
+        .values("payment_date")
+        .annotate(
+            n=Count("id"),
+            total=Sum("amount"),
+            advance_n=Count("id", filter=is_advance),
+            advance_total=Sum("amount", filter=is_advance),
+            today_total=Sum(
+                "amount",
+                filter=~is_advance & Q(invoice__is_data_entry=False, invoice_day=F("payment_date")),
+            ),
+        )
+    )
+    for row in payments:
+        f = out[row["payment_date"]]
+        total, adv, today_inv = _money(row["total"]), _money(row["advance_total"]), _money(row["today_total"])
+        f["total_payments"], f["total_cash_collected"] = row["n"], total
+        f["advance_payments_count"], f["advance_payments_amount"] = row["advance_n"], adv
+        f["cash_on_today_invoices"] = today_inv
+        f["cash_on_previous_invoices"] = total - adv - today_inv
 
-    methods = []
-    if pay["total_payments"]:
+    # --- returns (accepted_at) ---------------------------------------------
+    returns = (
+        get_customer_returns_report_queryset(date_from=start_iso, date_to=end_iso)
+        .order_by().annotate(day=TruncDate("accepted_at")).values("day")
+        .annotate(n=Count("id"), total=Sum("total_return_amount"))
+    )
+    for row in returns:
+        f = out[row["day"]]
+        f["total_returns"], f["total_returns_amount"] = row["n"], _money(row["total"])
+
+    # --- payment-method split (only if any payment exists in the range) -----
+    if any(f["total_payments"] for f in out.values()):
         split = (
             PaymentAllocation.objects.filter(
                 source_model="billing.payment",
-                source_id__in=payments_qs.order_by().values("pk"),
+                source_id__in=payments_qs.values("pk"),
                 direction=PaymentAllocation.Direction.INFLOW,
                 is_deleted=False,
             )
-            .values("payment_method__name")
+            .annotate(day=Subquery(Payment.objects.filter(pk=OuterRef("source_id")).values("payment_date")[:1]))
+            .values("day", "payment_method__name")
             .annotate(total=Sum("amount"))
-            .order_by("-total", "payment_method__name")
+            .order_by("day", "-total", "payment_method__name")
         )
-        methods = [{"name": r["payment_method__name"], "amount": str(r["total"])} for r in split]
+        for row in split:
+            out[row["day"]]["payment_methods"].append(
+                {"name": row["payment_method__name"], "amount": str(row["total"])}
+            )
 
-    return {
-        "date": day,
-        "total_invoices": inv["total_invoices"],
-        "total_invoices_amount": _money(inv["total_invoices_cash"]),
-        "total_payments": pay["total_payments"],
-        "total_cash_collected": total_cash,
-        "advance_payments_count": pay["advance_count"],
-        "advance_payments_amount": advance_amt,
-        "cash_on_today_invoices": today_inv_amt,
-        "cash_on_previous_invoices": total_cash - advance_amt - today_inv_amt,
-        "total_returns": ret["total_returns"],
-        "total_returns_amount": _money(ret["total_return_value"]),
-        "payment_methods": methods,
-    }
+    return out
+
+
+def compute_day_figures(day: datetime.date) -> dict:
+    """One day's live figures — see compute_range_figures. 4 queries."""
+    return compute_range_figures(day, day)[day]
 
 
 def get_last_frozen_daily_summary_date():

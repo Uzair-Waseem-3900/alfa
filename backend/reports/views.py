@@ -1,3 +1,5 @@
+import logging
+
 from django.http import HttpResponse
 from rest_framework import generics
 from rest_framework.views import APIView
@@ -71,6 +73,9 @@ from .serializers import (
     InvoiceReportPaymentStatusFilterSerializer,
     StockMovementReportItemSerializer,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def _has_date_filter(request) -> bool:
@@ -1087,8 +1092,14 @@ class DailySummaryView(generics.RetrieveAPIView):
     serializer_class   = DailySummarySerializer
 
     def get_object(self):
-        catch_up_daily_summaries()
-        return get_daily_summary(_daily_summary_date(self.request))
+        day = _daily_summary_date(self.request)  # validate first: a bad date must not trigger writes
+        try:
+            catch_up_daily_summaries()
+        except Exception:
+            # A failed freeze must not take the report down — get_daily_summary
+            # computes any unstored day live, so the figures are still correct.
+            logger.exception("Daily summary catch-up failed")
+        return get_daily_summary(day)
 
 
 class DailySummaryInvoicesView(generics.ListAPIView):

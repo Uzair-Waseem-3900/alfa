@@ -186,6 +186,7 @@ export const navGroups = [
             { name: 'Daily Summary', path: '/reports/daily-summary', icon: Calendar },
             { name: 'Invoices Report', path: '/reports/invoices', icon: Receipt },
             { name: 'Cash Collected Report', path: '/reports/cash-collected', icon: Banknote },
+            { name: 'Settlement Report', path: '/reports/settlements', icon: HandCoins },
             { name: 'Credit Customer Report', path: '/reports/credit-customers', icon: CreditCard },
             { name: 'Stock Movement Report', path: '/reports/stock-movement', icon: Package },
             { name: 'Inventory Valuation Report', path: '/reports/inventory-valuation', icon: Store },
@@ -198,7 +199,6 @@ export const navGroups = [
             { name: 'Sales Tax Report', path: '/reports/sales-tax', icon: Receipt },
             { name: 'Profit Margin Report', path: '/reports/profit-margin', icon: TrendingUp },
             { name: 'Net Profit Report', path: '/reports/net-profit', icon: LineChart },
-            { name: 'Settlement Report', path: '/reports/settlements', icon: HandCoins },
         ],
     },
 ];

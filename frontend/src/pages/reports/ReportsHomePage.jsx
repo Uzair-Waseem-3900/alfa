@@ -28,6 +28,12 @@ const REPORTS = [
         path: '/reports/cash-collected',
     },
     {
+        title: 'Settlement Report',
+        description: 'Invoices whose remaining balance was written off (settled), with the grand total for a selected date range',
+        icon: HandCoins,
+        path: '/reports/settlements',
+    },
+    {
         title: 'Expenses Report',
         description: 'Total expenses and their value for a selected date range',
         icon: TrendingDown,
@@ -74,12 +80,6 @@ const REPORTS = [
         description: 'Every recurring expense assignment — rent, salaries, utilities — for a selected date range',
         icon: Repeat,
         path: '/reports/recurring-expenses',
-    },
-    {
-        title: 'Settlement Report',
-        description: 'Invoices whose remaining balance was written off (settled), with the grand total for a selected date range',
-        icon: HandCoins,
-        path: '/reports/settlements',
     },
     {
         title: 'Net Profit Report',

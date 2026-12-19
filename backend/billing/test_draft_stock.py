@@ -4,7 +4,10 @@ from rest_framework.test import force_authenticate
 
 from purchases.models import Inventory, Product
 
-from .models import Invoice, InvoiceItem
+from sales_man.services import create_link_name, create_sales_man
+
+from .models import Customer, Invoice, InvoiceItem
+from .services import create_customer
 
 from .selectors import get_reserved_quantities_for_products
 from .services import create_invoice, delete_invoice
@@ -174,5 +177,61 @@ class DraftStockTests(BillingTestBase):
         self.assertLessEqual(len(ctx), 3)
         with CaptureQueriesContext(connection) as ctx:
             self.get(DraftStockListView, self.admin, {"page": 2})
+        self.assertLessEqual(len(ctx), 3)
+
+    # -- sales man / link name filters ------------------------------------
+    def _salesman_setup(self):
+        """Two sales men, one link name each, one customer each. Drafts:
+        p1: A=3, B=4 ; p2: B=2. Stock: p1=20, p2=10."""
+        sm1 = create_sales_man(name="Sam One", code="SM1", user=self.admin)
+        sm2 = create_sales_man(name="Sam Two", code="SM2", user=self.admin)
+        ln1 = create_link_name(sales_man_id=sm1.id, name="AAA", user=self.admin)
+        ln2 = create_link_name(sales_man_id=sm2.id, name="BBB", user=self.admin)
+        cust_a = create_customer(name="Cust A", code="CA", address="x", user=self.admin)
+        cust_b = create_customer(name="Cust B", code="CB", address="x", user=self.admin)
+        Customer.objects.filter(pk=cust_a.pk).update(sales_man=sm1, sales_man_link_name=ln1)
+        Customer.objects.filter(pk=cust_b.pk).update(sales_man=sm2, sales_man_link_name=ln2)
+        mk = lambda cust, items: create_invoice(
+            customer_id=cust.id,
+            items=[{"product_id": p.id, "quantity": q} for p, q in items], user=self.admin,
+        )
+        self.inv_a = mk(cust_a, [(self.p1, 3)])
+        self.inv_b = mk(cust_b, [(self.p1, 4), (self.p2, 2)])
+        return sm1, sm2, ln1, ln2
+
+    def test_sales_man_filter_scopes_reserved_but_not_available(self):
+        sm1, sm2, ln1, ln2 = self._salesman_setup()
+        rows = self.rows(sales_man_id=sm1.id)
+        self.assertEqual(set(rows), {self.p1.id})
+        r = rows[self.p1.id]
+        # reserved / draft count cover only A; available subtracts ALL drafts (20 - 7).
+        self.assertEqual((r["reserved"], r["draft_invoice_count"], r["available_after_drafts"]), (3, 1, 13))
+
+        rows = self.rows(sales_man_id=sm2.id)
+        self.assertEqual(set(rows), {self.p1.id, self.p2.id})
+        self.assertEqual(rows[self.p1.id]["reserved"], 4)
+        self.assertEqual(rows[self.p2.id]["available_after_drafts"], 8)
+
+    def test_link_name_filter_and_combined_filters(self):
+        sm1, sm2, ln1, ln2 = self._salesman_setup()
+        self.assertEqual(set(self.rows(sales_man_link_name_id=ln2.id)), {self.p1.id, self.p2.id})
+        self.assertEqual(self.rows(sales_man_id=sm1.id, sales_man_link_name_id=ln2.id), {})
+
+    def test_filtered_summary_and_drilldown(self):
+        sm1, sm2, ln1, ln2 = self._salesman_setup()
+        s = self.get(DraftStockSummaryView, self.admin, {"sales_man_id": sm1.id}).data
+        self.assertEqual(
+            (s["products_count"], s["total_reserved_units"], s["draft_invoices_count"]), (1, 3, 1),
+        )
+        d = self.get(DraftStockInvoicesView, self.admin, {"sales_man_id": sm2.id}, product_id=self.p1.id)
+        self.assertEqual([i["bill_number"] for i in d.data["results"]], [self.inv_b.bill_number])
+        # unfiltered drill-down still sees both
+        d = self.get(DraftStockInvoicesView, self.admin, product_id=self.p1.id)
+        self.assertEqual(d.data["count"], 2)
+
+    def test_filtered_list_query_count_stays_small(self):
+        sm1, *_ = self._salesman_setup()
+        with CaptureQueriesContext(connection) as ctx:
+            self.get(DraftStockListView, self.admin, {"sales_man_id": sm1.id})
         self.assertLessEqual(len(ctx), 3)
 

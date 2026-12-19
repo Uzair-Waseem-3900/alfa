@@ -350,7 +350,23 @@ def _draft_items_qs() -> QuerySet:
     )
 
 
-def get_draft_stock_rows(*, search: str = None) -> QuerySet:
+def _salesman_match_q(sales_man_id=None, sales_man_link_name_id=None) -> Q:
+    """
+    Sales man / link name narrowing for draft lines — same customer-level
+    FKs (both indexed) the invoice lists filter on. Empty Q() when neither
+    filter is set, so the unfiltered path is untouched.
+    """
+    q = Q()
+    if _clean(sales_man_id):
+        q &= Q(invoice__customer__sales_man_id=_clean(sales_man_id))
+    if _clean(sales_man_link_name_id):
+        q &= Q(invoice__customer__sales_man_link_name_id=_clean(sales_man_link_name_id))
+    return q
+
+
+def get_draft_stock_rows(
+    *, search: str = None, sales_man_id: str = None, sales_man_link_name_id: str = None,
+) -> QuerySet:
     """
     One row per product that sits on at least one draft invoice:
     {product_id, product__name, product__code, in_stock, reserved,
@@ -358,34 +374,60 @@ def get_draft_stock_rows(*, search: str = None) -> QuerySet:
     O(1) Inventory.quantity (no per-row batch sums). available_after_drafts
     is deliberately NOT clamped — it can go negative if stock was later lost
     or returned, and the UI flags that case.
+
+    With a sales man / link name filter, `reserved` and `draft_invoice_count`
+    cover only the matching sales man's drafts, but available_after_drafts
+    still subtracts EVERY draft's reservation (conditional aggregation over
+    the same rows) — it is the true remaining stock, never a per-salesman
+    figure. Products with no matching draft drop out.
     """
     qs = _draft_items_qs()
     if _clean(search):
         qs = qs.filter(search_q(_clean(search), "product__name", "product__code"))
-    return (
-        qs.values("product_id", "product__name", "product__code")
-        .annotate(
-            in_stock=Coalesce(Max("product__inventory__quantity"), 0),
-            reserved=Sum("quantity"),
-            draft_invoice_count=Count("invoice_id", distinct=True),
+
+    match = _salesman_match_q(sales_man_id, sales_man_link_name_id)
+    base = qs.values("product_id", "product__name", "product__code")
+    if not match:
+        return (
+            base.annotate(
+                in_stock=Coalesce(Max("product__inventory__quantity"), 0),
+                reserved=Sum("quantity"),
+                draft_invoice_count=Count("invoice_id", distinct=True),
+            )
+            .annotate(available_after_drafts=F("in_stock") - F("reserved"))
+            .order_by("product__name", "product_id")
         )
-        .annotate(available_after_drafts=F("in_stock") - F("reserved"))
+    return (
+        base.annotate(
+            in_stock=Coalesce(Max("product__inventory__quantity"), 0),
+            reserved=Sum("quantity", filter=match),
+            reserved_all=Sum("quantity"),
+            draft_invoice_count=Count("invoice_id", distinct=True, filter=match),
+        )
+        .filter(reserved__gt=0)
+        .annotate(available_after_drafts=F("in_stock") - F("reserved_all"))
         .order_by("product__name", "product_id")
     )
 
 
-def get_draft_stock_summary() -> dict:
+def get_draft_stock_summary(*, sales_man_id: str = None, sales_man_link_name_id: str = None) -> dict:
     """Whole-page tiles — products / reserved units / draft invoices. One query."""
-    agg = _draft_items_qs().aggregate(
-        products_count=Count("product_id", distinct=True),
-        total_reserved_units=Sum("quantity"),
-        draft_invoices_count=Count("invoice_id", distinct=True),
+    agg = (
+        _draft_items_qs()
+        .filter(_salesman_match_q(sales_man_id, sales_man_link_name_id))
+        .aggregate(
+            products_count=Count("product_id", distinct=True),
+            total_reserved_units=Sum("quantity"),
+            draft_invoices_count=Count("invoice_id", distinct=True),
+        )
     )
     agg["total_reserved_units"] = agg["total_reserved_units"] or 0
     return agg
 
 
-def get_draft_items_for_product(product_id: int) -> QuerySet:
+def get_draft_items_for_product(
+    product_id: int, *, sales_man_id: str = None, sales_man_link_name_id: str = None,
+) -> QuerySet:
     """
     Draft invoice lines holding this product, newest invoice first (drill-
     down). Only bill number / quantity / date are exposed — no customer or
@@ -399,6 +441,7 @@ def get_draft_items_for_product(product_id: int) -> QuerySet:
     return (
         _draft_items_qs()
         .filter(product_id=product_id)
+        .filter(_salesman_match_q(sales_man_id, sales_man_link_name_id))
         .select_related("invoice")
         .only("id", "quantity", "invoice__id", "invoice__bill_number", "invoice__created_at")
         .order_by("-invoice__created_at", "-id")

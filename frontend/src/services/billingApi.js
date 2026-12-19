@@ -172,7 +172,10 @@ export const billingApi = {
             const query = new URLSearchParams(params).toString();
             return api.get(`/billing/draft-stock/${query ? `?${query}` : ''}`);
         },
-        getSummary: () => api.get('/billing/draft-stock/summary/'),
+        getSummary: (params = {}) => {
+            const query = new URLSearchParams(params).toString();
+            return api.get(`/billing/draft-stock/summary/${query ? `?${query}` : ''}`);
+        },
         getInvoices: (productId, params = {}) => {
             const query = new URLSearchParams(params).toString();
             return api.get(`/billing/draft-stock/${productId}/invoices/${query ? `?${query}` : ''}`);

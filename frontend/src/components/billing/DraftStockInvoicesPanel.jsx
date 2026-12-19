@@ -9,8 +9,8 @@ import LoadingSpinner from '../ui/LoadingSpinner';
 // Drill-down for one Draft Stock row: the draft invoices holding this product
 // (bill number + quantity only — no customer/money by design). Mounted by the
 // page the first time its row is expanded, so it fetches lazily, once.
-const DraftStockInvoicesPanel = ({ productId }) => {
-    const { items, loading, error, hasMore, loadMore, retry } = useDraftStockInvoices(productId);
+const DraftStockInvoicesPanel = ({ productId, filters }) => {
+    const { items, loading, error, hasMore, loadMore, retry } = useDraftStockInvoices(productId, filters);
 
     return (
         <div className="border-t border-neutral-100 bg-neutral-50/60 px-4 py-3 sm:px-5">
@@ -59,6 +59,7 @@ const DraftStockInvoicesPanel = ({ productId }) => {
 
 DraftStockInvoicesPanel.propTypes = {
     productId: PropTypes.number.isRequired,
+    filters: PropTypes.object,
 };
 
 export default DraftStockInvoicesPanel;

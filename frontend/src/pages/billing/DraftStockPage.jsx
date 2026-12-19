@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { billingApi } from '../../services/billingApi';
 import { useDraftStockSummary } from '../../hooks/useBilling';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
 import DraftStockInvoicesPanel from '../../components/billing/DraftStockInvoicesPanel';
+import SalesManReportFilterBar from '../../components/reports/SalesManReportFilterBar';
 import SearchBar from '../../components/ui/SearchBar';
+import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import Pagination from '../../components/ui/Pagination';
@@ -32,6 +35,12 @@ const Figure = ({ label, value, boxClass = 'bg-neutral-50', tone = 'text-neutral
 );
 
 const DraftStockPage = () => {
+    const { user } = useAuth();
+    // The sales-man list endpoint is admin-only; everyone else still gets the Link Name select.
+    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
+    const [showFilters, setShowFilters] = useState(false);
+    // Bumped on reset so the filter bar remounts with blank selects.
+    const [barKey, setBarKey] = useState(0);
     const [searchTerm, setSearchTerm] = useState('');
     // Rows opened at least once stay mounted (hidden when collapsed) so the
     // drill-down fetches once and re-opening is instant.
@@ -45,14 +54,28 @@ const DraftStockPage = () => {
     };
 
     const {
-        data: rows, meta, page, setPage, initialLoading, error, refetch,
+        data: rows, meta, page, setPage, initialLoading, error, refetch, filters, setFilters,
     } = usePaginatedList(fetchRows, {}, 25, [searchTerm]);
 
-    const summary = useDraftStockSummary();
+    const summary = useDraftStockSummary(filters);
+    // Panels refetch when the sales-man filters change (new key).
+    const filtersKey = JSON.stringify(filters);
+    const hasFilters = Object.keys(filters).length > 0;
 
     const handleSearch = (value) => {
         setSearchTerm(value);
         setPage(1);
+    };
+
+    const handleApplyFilters = (applied) => {
+        setFilters(applied);
+        setOpened({});
+        setExpanded({});
+    };
+
+    const handleResetFilters = () => {
+        handleApplyFilters({});
+        setBarKey((k) => k + 1);
     };
 
     const toggle = (id) => {
@@ -85,11 +108,41 @@ const DraftStockPage = () => {
                 <SummaryTile label="Draft invoices" value={summary.data?.draft_invoices_count} loading={summary.loading} />
             </div>
 
-            <SearchBar
-                onSearch={handleSearch}
-                placeholder="Search by product name or code..."
-                value={searchTerm}
-            />
+            <div className="space-y-4">
+                <div className="flex flex-wrap gap-3">
+                    <SearchBar
+                        onSearch={handleSearch}
+                        placeholder="Search by product name or code..."
+                        value={searchTerm}
+                        className="flex-1 min-w-[220px]"
+                    />
+                    <Button variant="secondary" icon={SlidersHorizontal} onClick={() => setShowFilters(!showFilters)}>
+                        {showFilters ? 'Hide Filters' : 'Show Filters'}
+                    </Button>
+                    {hasFilters && (
+                        <Button variant="secondary" icon={X} onClick={handleResetFilters}>
+                            Clear All
+                        </Button>
+                    )}
+                </div>
+
+                {showFilters && (
+                    <SalesManReportFilterBar
+                        key={barKey}
+                        dateFilters={[]}
+                        showSalesMan={isAdmin}
+                        onApply={handleApplyFilters}
+                        onReset={handleResetFilters}
+                    />
+                )}
+
+                {hasFilters && (
+                    <p className="text-sm text-neutral-500">
+                        Showing drafts for the selected sales man / link name. Reserved counts only their drafts;
+                        Available still subtracts every draft.
+                    </p>
+                )}
+            </div>
 
             {error && <InlineAlert variant="error" message={error} onRetry={refetch} />}
 
@@ -154,7 +207,7 @@ const DraftStockPage = () => {
 
                                 {opened[r.product_id] && (
                                     <div className={isOpen ? '' : 'hidden'}>
-                                        <DraftStockInvoicesPanel productId={r.product_id} />
+                                        <DraftStockInvoicesPanel key={filtersKey} productId={r.product_id} filters={filters} />
                                     </div>
                                 )}
                             </li>

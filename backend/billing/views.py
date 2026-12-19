@@ -1123,7 +1123,12 @@ class DraftStockListView(generics.ListAPIView):
     serializer_class   = DraftStockRowSerializer
 
     def get_queryset(self):
-        return get_draft_stock_rows(search=self.request.query_params.get("search"))
+        p = self.request.query_params
+        return get_draft_stock_rows(
+            search=p.get("search"),
+            sales_man_id=p.get("sales_man_id"),
+            sales_man_link_name_id=p.get("sales_man_link_name_id"),
+        )
 
 
 class DraftStockSummaryView(generics.RetrieveAPIView):
@@ -1132,7 +1137,11 @@ class DraftStockSummaryView(generics.RetrieveAPIView):
     serializer_class   = DraftStockSummarySerializer
 
     def get_object(self):
-        return get_draft_stock_summary()
+        p = self.request.query_params
+        return get_draft_stock_summary(
+            sales_man_id=p.get("sales_man_id"),
+            sales_man_link_name_id=p.get("sales_man_link_name_id"),
+        )
 
 
 class DraftStockInvoicesView(generics.ListAPIView):
@@ -1141,4 +1150,9 @@ class DraftStockInvoicesView(generics.ListAPIView):
     serializer_class   = DraftStockInvoiceSerializer
 
     def get_queryset(self):
-        return get_draft_items_for_product(self.kwargs["product_id"])
+        p = self.request.query_params
+        return get_draft_items_for_product(
+            self.kwargs["product_id"],
+            sales_man_id=p.get("sales_man_id"),
+            sales_man_link_name_id=p.get("sales_man_link_name_id"),
+        )

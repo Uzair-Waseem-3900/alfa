@@ -10,6 +10,9 @@ from .views import (
     CustomerOutstandingView,
     CustomerRetrieveUpdateDestroyView,
     DraftInvoiceListView,
+    DraftStockInvoicesView,
+    DraftStockListView,
+    DraftStockSummaryView,
     DueInvoiceListView,
     InvoiceConfirmView,
     InvoiceCandidateShelvesView,
@@ -77,6 +80,11 @@ urlpatterns = [
     # Confirmed invoices (dedicated endpoint)
     path("invoices/confirmed/", ConfirmedInvoiceListView.as_view(), name="invoice-confirmed-list"),
     path("invoices/outstanding/", AllOutstandingInvoicesView.as_view(), name="invoice-outstanding-list"),
+
+    # Draft Stock — what draft invoices currently reserve (read-only, all roles)
+    path("draft-stock/", DraftStockListView.as_view(), name="draft-stock-list"),
+    path("draft-stock/summary/", DraftStockSummaryView.as_view(), name="draft-stock-summary"),
+    path("draft-stock/<int:product_id>/invoices/", DraftStockInvoicesView.as_view(), name="draft-stock-invoices"),
 
     # Master filter search
     path("invoices/search/", InvoiceFilteredListView.as_view(), name="invoice-search"),

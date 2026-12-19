@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db.models import Count, Prefetch, Q, QuerySet, Sum
+from django.db.models import Count, F, Max, Prefetch, Q, QuerySet, Sum
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
@@ -331,6 +331,76 @@ def get_reserved_quantities_for_products(*, product_ids: list[int], exclude_invo
         qs = qs.exclude(invoice_id=exclude_invoice_id)
     rows = qs.values("product_id").annotate(total=Sum("quantity"))
     return {row["product_id"]: row["total"] for row in rows}
+
+
+# ---------------------------------------------------------------------------
+# Draft Stock page — read-only view of what draft invoices currently reserve.
+# Same reservation rule as get_reserved_quantity_for_product above (draft,
+# not soft-deleted), so the page's numbers always agree with what the
+# invoice screens enforce. Cost is bounded by OPEN drafts, never by invoice
+# history: confirmed/returned invoices drop out of the status filter, and
+# Invoice.status / Invoice.is_deleted / InvoiceItem.product are all indexed.
+# ---------------------------------------------------------------------------
+
+def _draft_items_qs() -> QuerySet:
+    return InvoiceItem.objects.filter(
+        invoice__status=Invoice.Status.DRAFT,
+        invoice__is_deleted=False,
+        product__is_deleted=False,
+    )
+
+
+def get_draft_stock_rows(*, search: str = None) -> QuerySet:
+    """
+    One row per product that sits on at least one draft invoice:
+    {product_id, product__name, product__code, in_stock, reserved,
+    draft_invoice_count, available_after_drafts}. in_stock is the stored
+    O(1) Inventory.quantity (no per-row batch sums). available_after_drafts
+    is deliberately NOT clamped — it can go negative if stock was later lost
+    or returned, and the UI flags that case.
+    """
+    qs = _draft_items_qs()
+    if _clean(search):
+        qs = qs.filter(search_q(_clean(search), "product__name", "product__code"))
+    return (
+        qs.values("product_id", "product__name", "product__code")
+        .annotate(
+            in_stock=Coalesce(Max("product__inventory__quantity"), 0),
+            reserved=Sum("quantity"),
+            draft_invoice_count=Count("invoice_id", distinct=True),
+        )
+        .annotate(available_after_drafts=F("in_stock") - F("reserved"))
+        .order_by("product__name", "product_id")
+    )
+
+
+def get_draft_stock_summary() -> dict:
+    """Whole-page tiles — products / reserved units / draft invoices. One query."""
+    agg = _draft_items_qs().aggregate(
+        products_count=Count("product_id", distinct=True),
+        total_reserved_units=Sum("quantity"),
+        draft_invoices_count=Count("invoice_id", distinct=True),
+    )
+    agg["total_reserved_units"] = agg["total_reserved_units"] or 0
+    return agg
+
+
+def get_draft_items_for_product(product_id: int) -> QuerySet:
+    """
+    Draft invoice lines holding this product, newest invoice first (drill-
+    down). Only bill number / quantity / date are exposed — no customer or
+    money fields. 404s if the product is missing or deleted.
+    """
+    from purchases.selectors import get_product_by_id
+
+    get_product_by_id(product_id)
+    return (
+        _draft_items_qs()
+        .filter(product_id=product_id)
+        .select_related("invoice")
+        .only("id", "quantity", "invoice__id", "invoice__bill_number", "invoice__created_at")
+        .order_by("-invoice__created_at", "-id")
+    )
 
 
 # ---------------------------------------------------------------------------

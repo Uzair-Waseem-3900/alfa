@@ -800,3 +800,31 @@ class AvailableQuantitySerializer(serializers.Serializer):
     physical_quantity        = serializers.DecimalField(max_digits=14, decimal_places=4)
     reserved_by_other_drafts = serializers.DecimalField(max_digits=14, decimal_places=4)
     available_quantity       = serializers.DecimalField(max_digits=14, decimal_places=4)
+
+
+# ---------------------------------------------------------------------------
+# Draft Stock (read-only) — flat serializers, no nested relations, so there
+# is no select_related blast radius onto any other serializer.
+# ---------------------------------------------------------------------------
+
+class DraftStockRowSerializer(serializers.Serializer):
+    product_id             = serializers.IntegerField()
+    name                   = serializers.CharField(source="product__name")
+    code                   = serializers.CharField(source="product__code")
+    in_stock               = serializers.IntegerField()
+    reserved               = serializers.IntegerField()
+    available_after_drafts = serializers.IntegerField()
+    draft_invoice_count    = serializers.IntegerField()
+
+
+class DraftStockSummarySerializer(serializers.Serializer):
+    products_count       = serializers.IntegerField()
+    total_reserved_units = serializers.IntegerField()
+    draft_invoices_count = serializers.IntegerField()
+
+
+class DraftStockInvoiceSerializer(serializers.Serializer):
+    invoice_id  = serializers.IntegerField(source="invoice.id")
+    bill_number = serializers.CharField(source="invoice.bill_number")
+    quantity    = serializers.IntegerField()
+    created_at  = serializers.DateTimeField(source="invoice.created_at")

@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import Button from '../ui/Button';
+import { headerLinks } from '../../config/navigation';
 
 const ROLE_LABELS = { superuser: 'Superuser', admin: 'Admin' };
 
@@ -17,6 +18,27 @@ const Header = ({ user, onToggleSidebar, onLogout }) => {
                 >
                     <Menu className="w-5 h-5 text-neutral-600" />
                 </button>
+
+                <nav aria-label="Quick links" className="flex-1 flex items-center gap-1 px-2 sm:px-4 min-w-0">
+                    {headerLinks.map(({ name, path, icon: Icon }) => (
+                        <NavLink
+                            key={path}
+                            to={path}
+                            title={name}
+                            aria-label={name}
+                            className={({ isActive }) =>
+                                `inline-flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                                    isActive
+                                        ? 'bg-primary-50 text-primary-700'
+                                        : 'text-neutral-600 hover:bg-neutral-100 active:bg-neutral-200'
+                                }`
+                            }
+                        >
+                            <Icon className="w-5 h-5 flex-shrink-0" />
+                            <span className="hidden min-[360px]:inline">{name}</span>
+                        </NavLink>
+                    ))}
+                </nav>
 
                 <div className="flex items-center gap-2 sm:gap-4">
                     <Link

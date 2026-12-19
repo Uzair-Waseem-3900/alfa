@@ -223,3 +223,61 @@ export const useInvoiceDetail = (invoiceId) => {
 
     return { invoice, paymentSummary, loading, error, refetch: fetchDetail };
 };
+
+// Draft Stock page-wide tiles. Separate from the list so rows render first.
+export const useDraftStockSummary = () => {
+    const [data, setData] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
+    const fetchSummary = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            setData(await billingApi.draftStock.getSummary());
+        } catch (err) {
+            setError(extractErrorMessage(err, 'Failed to load draft stock totals'));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchSummary();
+    }, [fetchSummary]);
+
+    return { data, loading, error, refetch: fetchSummary };
+};
+
+// Draft invoices holding one product (row drill-down). Accumulates pages for
+// a "Show more" button; the caller mounts this only once a row is first
+// expanded, so nothing is fetched for rows the user never opens.
+export const useDraftStockInvoices = (productId) => {
+    const [items, setItems] = useState([]);
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
+    const load = useCallback(async (nextPage) => {
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await billingApi.draftStock.getInvoices(productId, { page: nextPage, page_size: 10 });
+            setItems((prev) => (nextPage === 1 ? res.results : [...prev, ...res.results]));
+            setPage(nextPage);
+            setHasMore(nextPage < (res.total_pages ?? 1));
+        } catch (err) {
+            setError(extractErrorMessage(err, 'Failed to load draft invoices'));
+        } finally {
+            setLoading(false);
+        }
+    }, [productId]);
+
+    useEffect(() => {
+        load(1);
+    }, [load]);
+
+    return { items, loading, error, hasMore, loadMore: () => load(page + 1), retry: () => load(1) };
+};
+

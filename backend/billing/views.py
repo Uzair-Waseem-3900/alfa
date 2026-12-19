@@ -10,6 +10,9 @@ from .selectors import (
     INVOICE_SUMMARY_SCOPES,
     get_all_customers,
     get_customer_by_id,
+    get_draft_items_for_product,
+    get_draft_stock_rows,
+    get_draft_stock_summary,
     get_filtered_invoices,
     get_invoices_summary,
     get_invoice_by_id,
@@ -28,6 +31,9 @@ from .serializers import (
     CandidateShelfSerializer,
     CustomerReadSerializer,
     CustomerWriteSerializer,
+    DraftStockInvoiceSerializer,
+    DraftStockRowSerializer,
+    DraftStockSummarySerializer,
     InvoiceCreateSerializer,
     InvoiceDueDateUpdateSerializer,
     InvoiceItemReadSerializer,
@@ -1087,3 +1093,36 @@ class AvailableQuantityView(APIView):
             "available_quantity": physical - reserved,
         }
         return Response(AvailableQuantitySerializer(data).data)
+
+
+# ---------------------------------------------------------------------------
+# Draft Stock — what draft invoices currently reserve. Read-only, all roles.
+# ---------------------------------------------------------------------------
+
+class DraftStockListView(generics.ListAPIView):
+    """
+    GET /billing/draft-stock/?search=   — one row per product on a draft invoice
+    """
+    permission_classes = [IsAuthenticated]
+    serializer_class   = DraftStockRowSerializer
+
+    def get_queryset(self):
+        return get_draft_stock_rows(search=self.request.query_params.get("search"))
+
+
+class DraftStockSummaryView(generics.RetrieveAPIView):
+    """GET /billing/draft-stock/summary/ — page-wide tiles, separate so rows render first."""
+    permission_classes = [IsAuthenticated]
+    serializer_class   = DraftStockSummarySerializer
+
+    def get_object(self):
+        return get_draft_stock_summary()
+
+
+class DraftStockInvoicesView(generics.ListAPIView):
+    """GET /billing/draft-stock/<product_id>/invoices/ — draft invoices holding one product."""
+    permission_classes = [IsAuthenticated]
+    serializer_class   = DraftStockInvoiceSerializer
+
+    def get_queryset(self):
+        return get_draft_items_for_product(self.kwargs["product_id"])

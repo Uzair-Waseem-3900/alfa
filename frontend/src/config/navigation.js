@@ -7,7 +7,7 @@ import {
     Repeat, Tag, Send, Calendar, Receipt, Banknote, PackageX, RotateCcw,
     LineChart, TrendingDown, IdCard, ArrowDownCircle, Handshake, Trash2,
     Gem, Archive, CreditCard, History, Landmark, ArrowLeftRight, FileBarChart, Scale,
-    Wallet2, Tags,
+    Wallet2, Tags, Boxes,
 } from 'lucide-react';
 
 export const mainNavigation = [
@@ -19,6 +19,12 @@ export const mainNavigation = [
     { name: 'Cash Calculator', path: '/cash-calculator', icon: Calculator },
     // One-time bootstrap tool — superuser only
     { name: 'Data Entry', path: '/data-entry', icon: DatabaseZap, superuserOnly: true },
+];
+
+// Always-visible links rendered in the top header bar (not the sidebar) —
+// available to every role, so no adminOnly/superuserOnly flags here.
+export const headerLinks = [
+    { name: 'Draft Stock', path: '/billing/draft-stock', icon: Boxes },
 ];
 
 export const navGroups = [

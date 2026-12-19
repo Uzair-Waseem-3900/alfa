@@ -51,6 +51,7 @@ import BillingPaymentsPage from "./pages/billing/PaymentsPage";
 import PaymentDetailPage from './pages/billing/PaymentDetailPage';
 import OutstandingInvoicesPage from './pages/billing/OutstandingInvoicesPage';
 import DueInvoicesPage from './pages/billing/DueInvoicesPage';
+import DraftStockPage from './pages/billing/DraftStockPage';
 import BillingReturnsPage from './pages/billing/ReturnsPage';
 import ReturnDetailPage from './pages/billing/ReturnDetailPage';
 
@@ -508,6 +509,14 @@ const AppContent = () => {
           <ProtectedRoute>
             <Layout>
               <OutstandingInvoicesPage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+
+        <Route path="/billing/draft-stock" element={
+          <ProtectedRoute>
+            <Layout>
+              <DraftStockPage />
             </Layout>
           </ProtectedRoute>
         } />

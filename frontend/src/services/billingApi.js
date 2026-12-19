@@ -165,6 +165,19 @@ export const billingApi = {
         cancel: (returnId) => api.delete(`/billing/returns/${returnId}/`),
     },
 
+    // Draft Stock — what draft invoices currently reserve (read-only, all roles).
+    draftStock: {
+        getAll: (params = {}) => {
+            const query = new URLSearchParams(params).toString();
+            return api.get(`/billing/draft-stock/${query ? `?${query}` : ''}`);
+        },
+        getSummary: () => api.get('/billing/draft-stock/summary/'),
+        getInvoices: (productId, params = {}) => {
+            const query = new URLSearchParams(params).toString();
+            return api.get(`/billing/draft-stock/${productId}/invoices/${query ? `?${query}` : ''}`);
+        },
+    },
+
     // Available quantity for one product — physical stock minus what other
     // draft invoices already reserve. excludeInvoiceId (optional) is the
     // invoice being edited, so its own reservation isn't counted against it.

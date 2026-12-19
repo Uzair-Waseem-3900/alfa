@@ -176,6 +176,7 @@ export const navGroups = [
         icon: TrendingUp,
         adminOnly: true,
         items: [
+            { name: 'Daily Summary', path: '/reports/daily-summary', icon: Calendar },
             { name: 'Invoices Report', path: '/reports/invoices', icon: Receipt },
             { name: 'Cash Collected Report', path: '/reports/cash-collected', icon: Banknote },
             { name: 'Credit Customer Report', path: '/reports/credit-customers', icon: CreditCard },

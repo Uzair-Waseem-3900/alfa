@@ -1,0 +1,68 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { reportsApi } from '../services/reportsApi';
+import { extractErrorMessage } from '../utils/errorMessage';
+
+// Today's figures are live on the backend, so an open page re-fetches every
+// 60s — but only while the tab is visible — and immediately when the tab
+// regains focus. Closed days never poll: their figures can't change.
+export const DAILY_SUMMARY_REFRESH_MS = 60000;
+
+// Summary headers for one day. Also owns a `refreshToken` counter that the
+// paginated list sections watch, so one refresh (auto or manual) re-fetches
+// headers and lists together and they never disagree on screen.
+export const useDailySummary = (date, autoRefresh) => {
+    const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [refreshToken, setRefreshToken] = useState(0);
+    const [lastUpdated, setLastUpdated] = useState(null);
+    // Guards against a slow response for a previous date overwriting a newer one.
+    const requestId = useRef(0);
+
+    const load = useCallback(async (silent) => {
+        const id = ++requestId.current;
+        if (!silent) setLoading(true);
+        try {
+            const response = await reportsApi.dailySummary.get({ date });
+            if (id !== requestId.current) return;
+            setData(response);
+            setError(null);
+            setLastUpdated(new Date());
+        } catch (err) {
+            if (id !== requestId.current) return;
+            // A failed silent refresh keeps the last good figures on screen.
+            setError(extractErrorMessage(err, 'Failed to load daily summary'));
+        } finally {
+            if (id === requestId.current) setLoading(false);
+        }
+    }, [date]);
+
+    // New date: drop the old figures and load fresh.
+    useEffect(() => {
+        setData(null);
+        load(false);
+    }, [load]);
+
+    const refresh = useCallback(() => {
+        setRefreshToken((t) => t + 1);
+        load(true);
+    }, [load]);
+
+    useEffect(() => {
+        if (!autoRefresh) return undefined;
+        const tick = () => {
+            if (document.visibilityState === 'visible') refresh();
+        };
+        const interval = setInterval(tick, DAILY_SUMMARY_REFRESH_MS);
+        document.addEventListener('visibilitychange', tick);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', tick);
+        };
+    }, [autoRefresh, refresh]);
+
+    return {
+        data, error, refreshToken, lastUpdated, refresh,
+        initialLoading: loading && !data,
+    };
+};

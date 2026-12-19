@@ -1,6 +1,18 @@
 import { api } from '../utils/api';
 
+const buildQuery = (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return query ? `?${query}` : '';
+};
+
 export const reportsApi = {
+    // Daily Summary: summary headers + three paginated lists, all keyed by ?date=YYYY-MM-DD.
+    dailySummary: {
+        get: (params = {}) => api.get(`/reports/daily-summary/${buildQuery(params)}`),
+        invoices: (params = {}) => api.get(`/reports/daily-summary/invoices/${buildQuery(params)}`),
+        payments: (params = {}) => api.get(`/reports/daily-summary/payments/${buildQuery(params)}`),
+        returns: (params = {}) => api.get(`/reports/daily-summary/returns/${buildQuery(params)}`),
+    },
     invoices: {
         get: (params = {}) => {
             const query = new URLSearchParams(params).toString();

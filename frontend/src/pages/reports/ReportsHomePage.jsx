@@ -3,12 +3,18 @@ import { motion } from 'framer-motion';
 import {
     Receipt, Wallet, TrendingDown, PackageX, RotateCcw, Undo2,
     TrendingUp, Tag, Calculator, Repeat, LineChart, Package, CreditCard,
-    ChevronRight,
+    ChevronRight, CalendarDays,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
 
 const REPORTS = [
+    {
+        title: 'Daily Summary',
+        description: "Everything about a single day on one screen: sales, cash collected, advances and returns",
+        icon: CalendarDays,
+        path: '/reports/daily-summary',
+    },
     {
         title: 'Invoices Report',
         description: 'Total invoices and their value for a selected date range',

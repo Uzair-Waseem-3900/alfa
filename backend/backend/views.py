@@ -39,7 +39,7 @@ class TriggerAllCatchUpsView(APIView):
     pages/hooks happen to be wired up. Returns only a small confirmation
     object — no dashboard data lives here on purpose.
 
-    There are exactly seven such mechanisms in the whole codebase (verified
+    There are exactly eight such mechanisms in the whole codebase (verified
     by two independent sweeps across every app — nothing else uses this
     pattern; every other Flow singleton is kept current at write time,
     event-driven, and needs no trigger):
@@ -58,6 +58,9 @@ class TriggerAllCatchUpsView(APIView):
                           accepted ones (local, no partner call) and contacts a
                           partner ONLY to re-send an undelivered request or to ask
                           about one still undecided after 10 minutes (missed doorbell)
+        8. reports     — Daily Summary: freezes every finished day (from 2026-12-20)
+                          that has no stored row yet, oldest first, max 31 days per
+                          call; O(1) (one indexed query) when already up to date
 
     Order matters: assets and investors run first because profits reads
     both of their outputs (asset depreciation for the deduction breakdown,
@@ -84,6 +87,7 @@ class TriggerAllCatchUpsView(APIView):
         credit_scores_recalculated, credit_score_error = self._run_credit_score_catchup(user=request.user)
         tokens_flushed, tokens_error = self._run_token_flush()
         b2b_requests_synced, b2b_error = self._run_b2b_catchup()
+        daily_summaries_frozen, daily_summary_error = self._run_daily_summary_catchup()
 
         return Response({
             "assets_processed": assets_processed,
@@ -100,6 +104,8 @@ class TriggerAllCatchUpsView(APIView):
             "tokens_error": tokens_error,
             "b2b_requests_synced": b2b_requests_synced,
             "b2b_error": b2b_error,
+            "daily_summaries_frozen": daily_summaries_frozen,
+            "daily_summary_error": daily_summary_error,
         })
 
     def _run_asset_catchup(self):
@@ -177,6 +183,17 @@ class TriggerAllCatchUpsView(APIView):
             from b2b.request_services import run_catch_up
 
             return run_catch_up(), None
+        except Exception as exc:
+            return 0, str(exc)
+
+    def _run_daily_summary_catchup(self):
+        """Freezes finished days into reports.DailySummary. Reads only billing
+        data (always live-updated), so it has no ordering dependency on the
+        other catch-ups."""
+        try:
+            from reports.services import catch_up_daily_summaries
+
+            return catch_up_daily_summaries(), None
         except Exception as exc:
             return 0, str(exc)
 

@@ -1,7 +1,9 @@
+import datetime
 from decimal import Decimal
 
 from django.db.models import Count, DecimalField, F, Q, QuerySet, Sum
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from backend.search import search_q
 from billing.models import Invoice, Payment, Return
@@ -11,6 +13,9 @@ from cash_flow.models import CashFlow, Expense
 # date filters.
 from purchases.selectors import _day_start, _next_day_start
 from purchases.models import Inventory, LostInventoryItem, PurchaseItem, PurchaseOrder, PurchaseReturn
+from payment_methods.models import PaymentAllocation
+
+from .models import DAILY_SUMMARY_START_DATE, DailySummary
 
 
 def _clean(value):
@@ -1067,3 +1072,141 @@ def _stock_movement_stats_from_totals(totals: dict) -> dict:
     return stats
 
 
+
+
+# ---------------------------------------------------------------------------
+# Daily Summary report
+# ---------------------------------------------------------------------------
+
+_ZERO = Decimal("0")
+
+
+def _money(value) -> Decimal:
+    return value if value is not None else _ZERO
+
+
+def compute_day_figures(day: datetime.date) -> dict:
+    """
+    Figures for one local calendar day, straight from live data. Used for BOTH
+    the live "today" read and the freeze (reports.services), so a frozen day
+    and its live preview can never differ.
+
+    Reuses the existing report selectors for the three headline numbers, so
+    these headers and the three paginated lists below the headers are always
+    filtered identically (invoices: confirmed_at, payments: payment_date,
+    returns: accepted_at — all already indexed, no __date cast).
+
+    Cost: O(rows of that one day) — 4 queries (invoices, payments, returns,
+    method split), independent of history size.
+
+    total_cash_collected = advance + cash_on_today_invoices +
+    cash_on_previous_invoices. An advance is classified by itself (it is paid
+    on a draft, so there is no confirmation date to bucket it by) and counted
+    on the day it was received (payment_date).
+    """
+    from billing.services import ADVANCE_PAYMENT_NOTE  # lazy: billing.services is heavy
+
+    iso = day.isoformat()
+    day_start, day_end = _day_start(iso), _next_day_start(iso)
+
+    inv = get_invoices_report_stats(get_invoices_report_queryset(date=iso))
+
+    payments_qs = get_cash_collected_report_queryset(date=iso)
+    is_advance = Q(note=ADVANCE_PAYMENT_NOTE)
+    pay = payments_qs.aggregate(
+        total_payments=Count("id"),
+        total=Sum("amount"),
+        advance_count=Count("id", filter=is_advance),
+        advance_amount=Sum("amount", filter=is_advance),
+        today_invoices=Sum(
+            "amount",
+            filter=~is_advance & Q(
+                invoice__confirmed_at__gte=day_start, invoice__confirmed_at__lt=day_end,
+            ),
+        ),
+    )
+    total_cash   = _money(pay["total"])
+    advance_amt  = _money(pay["advance_amount"])
+    today_inv_amt = _money(pay["today_invoices"])
+
+    ret = get_customer_returns_report_stats(get_customer_returns_report_queryset(date=iso))
+
+    methods = []
+    if pay["total_payments"]:
+        split = (
+            PaymentAllocation.objects.filter(
+                source_model="billing.payment",
+                source_id__in=payments_qs.order_by().values("pk"),
+                direction=PaymentAllocation.Direction.INFLOW,
+                is_deleted=False,
+            )
+            .values("payment_method__name")
+            .annotate(total=Sum("amount"))
+            .order_by("-total", "payment_method__name")
+        )
+        methods = [{"name": r["payment_method__name"], "amount": str(r["total"])} for r in split]
+
+    return {
+        "date": day,
+        "total_invoices": inv["total_invoices"],
+        "total_invoices_amount": _money(inv["total_invoices_cash"]),
+        "total_payments": pay["total_payments"],
+        "total_cash_collected": total_cash,
+        "advance_payments_count": pay["advance_count"],
+        "advance_payments_amount": advance_amt,
+        "cash_on_today_invoices": today_inv_amt,
+        "cash_on_previous_invoices": total_cash - advance_amt - today_inv_amt,
+        "total_returns": ret["total_returns"],
+        "total_returns_amount": _money(ret["total_return_value"]),
+        "payment_methods": methods,
+    }
+
+
+def get_last_frozen_daily_summary_date():
+    """Latest frozen day, or None. One indexed query (unique date, DESC LIMIT 1)."""
+    return DailySummary.objects.order_by("-date").values_list("date", flat=True).first()
+
+
+_DAILY_SUMMARY_FIELDS = (
+    "total_invoices", "total_invoices_amount", "total_payments", "total_cash_collected",
+    "advance_payments_count", "advance_payments_amount", "cash_on_today_invoices",
+    "cash_on_previous_invoices", "total_returns", "total_returns_amount", "payment_methods",
+)
+
+
+def get_daily_summary(day: datetime.date) -> dict:
+    """
+    Figures for `day` plus navigation/status metadata.
+
+    Today                      -> computed live (the one deliberate non-O(1) read).
+    Past day with a stored row -> that row, O(1), 1 query.
+    Past day with no row yet   -> computed live (correct figures, just not yet
+                                  frozen — e.g. a gap longer than one
+                                  catch-up call's day cap).
+    Caller validates START_DATE <= day <= today.
+    """
+    today = timezone.localdate()
+    row = None
+    if day < today:
+        row = DailySummary.objects.filter(date=day).first()
+
+    if row is not None:
+        figures = {f: getattr(row, f) for f in _DAILY_SUMMARY_FIELDS}
+        figures["date"] = row.date
+    else:
+        figures = compute_day_figures(day)
+
+    figures["is_live"] = day == today
+    figures["is_frozen"] = row is not None
+    figures["net_outstanding_today_invoices"] = (
+        figures["total_invoices_amount"] - figures["cash_on_today_invoices"]
+    )
+    figures["has_activity"] = bool(
+        figures["total_invoices"] or figures["total_payments"] or figures["total_returns"]
+    )
+    prev_day = day - datetime.timedelta(days=1)
+    next_day = day + datetime.timedelta(days=1)
+    figures["prev_date"] = prev_day if prev_day >= DAILY_SUMMARY_START_DATE else None
+    figures["next_date"] = next_day if next_day <= today else None
+    figures["start_date"] = DAILY_SUMMARY_START_DATE
+    return figures

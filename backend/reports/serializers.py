@@ -1,3 +1,6 @@
+import datetime
+
+from django.utils import timezone
 from rest_framework import serializers
 
 from assets.models import AssetValuationEntry
@@ -6,6 +9,8 @@ from cash_flow.models import Expense
 from profits.models import MonthlyProfit
 from purchases.models import LostInventoryItem, PurchaseOrder, PurchaseReturn
 from recurring_expenses.models import RecurringExpenseAssignment
+
+from .models import DAILY_SUMMARY_START_DATE
 
 
 # ---------------------------------------------------------------------------
@@ -304,3 +309,79 @@ class StockMovementReportItemSerializer(serializers.Serializer):
     total_sale_returned      = serializers.IntegerField()
     total_lost                = serializers.IntegerField()
     total_found               = serializers.IntegerField()
+
+
+# ---------------------------------------------------------------------------
+# Daily Summary report
+# ---------------------------------------------------------------------------
+
+class DailySummaryDateFilterSerializer(serializers.Serializer):
+    """`date` defaults to today (local); must be START_DATE <= date <= today."""
+    date = serializers.DateField(required=False)
+
+    def validate_date(self, value):
+        if value < DAILY_SUMMARY_START_DATE:
+            raise serializers.ValidationError(
+                f"Daily summary is available from {DAILY_SUMMARY_START_DATE.isoformat()}."
+            )
+        if value > timezone.localdate():
+            raise serializers.ValidationError("Date cannot be in the future.")
+        return value
+
+    def get_date(self) -> datetime.date:
+        return self.validated_data.get("date") or timezone.localdate()
+
+
+class DailySummaryPaymentMethodSerializer(serializers.Serializer):
+    name   = serializers.CharField()
+    amount = serializers.DecimalField(max_digits=20, decimal_places=4)
+
+
+class DailySummarySerializer(serializers.Serializer):
+    date                           = serializers.DateField()
+    start_date                     = serializers.DateField()
+    prev_date                      = serializers.DateField(allow_null=True)
+    next_date                      = serializers.DateField(allow_null=True)
+    is_live                        = serializers.BooleanField()
+    is_frozen                      = serializers.BooleanField()
+    has_activity                   = serializers.BooleanField()
+    total_invoices                 = serializers.IntegerField()
+    total_invoices_amount          = serializers.DecimalField(max_digits=20, decimal_places=4)
+    total_payments                 = serializers.IntegerField()
+    total_cash_collected           = serializers.DecimalField(max_digits=20, decimal_places=4)
+    advance_payments_count         = serializers.IntegerField()
+    advance_payments_amount        = serializers.DecimalField(max_digits=20, decimal_places=4)
+    cash_on_today_invoices         = serializers.DecimalField(max_digits=20, decimal_places=4)
+    cash_on_previous_invoices      = serializers.DecimalField(max_digits=20, decimal_places=4)
+    net_outstanding_today_invoices = serializers.DecimalField(max_digits=20, decimal_places=4)
+    total_returns                  = serializers.IntegerField()
+    total_returns_amount           = serializers.DecimalField(max_digits=20, decimal_places=4)
+    payment_methods                = DailySummaryPaymentMethodSerializer(many=True)
+
+
+class DailySummaryPaymentItemSerializer(PaymentReportItemSerializer):
+    """
+    Payment row for the Daily Summary list: the Cash Collected row plus an
+    advance tag and whether the invoice was confirmed on this same day. Reads
+    only fields the cash-collected selector already select_related()s
+    (invoice, invoice.customer) — no extra query per row.
+    """
+    is_advance   = serializers.SerializerMethodField()
+    invoice_when = serializers.SerializerMethodField()
+
+    class Meta(PaymentReportItemSerializer.Meta):
+        fields = PaymentReportItemSerializer.Meta.fields + ["is_advance", "invoice_when"]
+        read_only_fields = fields
+
+    def get_is_advance(self, obj):
+        from billing.services import ADVANCE_PAYMENT_NOTE
+        return obj.note == ADVANCE_PAYMENT_NOTE
+
+    def get_invoice_when(self, obj):
+        """"advance" | "today" | "previous" — mirrors how the headers bucket the cash."""
+        if self.get_is_advance(obj):
+            return "advance"
+        confirmed = obj.invoice.confirmed_at
+        if confirmed and timezone.localtime(confirmed).date() == obj.payment_date:
+            return "today"
+        return "previous"

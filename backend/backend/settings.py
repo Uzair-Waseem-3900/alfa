@@ -1,7 +1,7 @@
 from pathlib import Path
 from dotenv import load_dotenv
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import urlparse, parse_qs
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -22,6 +22,11 @@ CUSTOMER_PREFIX = os.getenv("CUSTOMER_PREFIX")
 
 PATH_ADMIN = os.getenv("PATH_ADMIN")
 COMPANY_NAME=os.getenv("COMPANY_NAME")
+
+# First calendar day (Asia/Karachi) the Daily Summary report exists for.
+# Nothing before it is frozen, stored or shown. To try the report on earlier
+# days locally, lower it temporarily — and restore it before deploying.
+DAILY_SUMMARY_START_DATE = date(2026, 12, 12)
 
 # ---- B2B (rate-list sharing between our own softwares) ----
 # This software only READS another software's rate list (consumer half of the

@@ -1,0 +1,362 @@
+import datetime
+from contextlib import contextmanager
+from decimal import Decimal
+from unittest import mock
+
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from billing.models import Customer, Invoice, Payment, Return
+from billing.services import ADVANCE_PAYMENT_NOTE
+from payment_methods.models import PaymentAllocation, PaymentMethod
+from users.models import User
+
+from .models import DAILY_SUMMARY_START_DATE, DailySummary
+from .selectors import compute_day_figures, get_daily_summary
+from .services import catch_up_daily_summaries, rebuild_daily_summary
+from .views import (
+    DailySummaryInvoicesView, DailySummaryPaymentsView, DailySummaryPrintView,
+    DailySummaryReturnsView, DailySummaryView,
+)
+
+D20 = datetime.date(2026, 12, 20)
+D21 = datetime.date(2026, 12, 21)
+D22 = datetime.date(2026, 12, 22)
+D23 = datetime.date(2026, 12, 23)
+
+
+@contextmanager
+def fake_today(day):
+    """timezone.localdate() is looked up as a module attribute everywhere."""
+    with mock.patch("django.utils.timezone.localdate", return_value=day):
+        yield
+
+
+def at(day, hour=12, minute=0):
+    return timezone.make_aware(datetime.datetime.combine(day, datetime.time(hour, minute)))
+
+
+class DailySummaryBase(TestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.admin = User.objects.create_user(
+            email="a@example.com", password="Adm1n-secret!", first_name="A", last_name="B", is_staff=True,
+        )
+        self.customer = Customer.objects.create(name="Big Mart", code="BM", address="x")
+        self.cash = PaymentMethod.objects.create(name="Cash")
+        self.jazz = PaymentMethod.objects.create(name="JazzCash")
+        self._n = 0
+
+    def _ref(self, prefix):
+        self._n += 1
+        return f"{prefix}-{self._n:04d}"
+
+    def invoice(self, confirmed_day, total="1000", *, status=Invoice.Status.CONFIRMED,
+                data_entry=False, hour=12, minute=0, confirmed=True):
+        return Invoice.objects.create(
+            bill_number=self._ref("BILL"), customer=self.customer, status=status,
+            grand_total=Decimal(total), is_data_entry=data_entry,
+            confirmed_at=at(confirmed_day, hour, minute) if confirmed else None,
+        )
+
+    def payment(self, invoice, day, amount="500", *, note="", splits=None):
+        p = Payment.objects.create(
+            invoice=invoice, reference_number=self._ref("PAY"), amount=Decimal(amount),
+            method="cash", payment_date=day, note=note,
+        )
+        if Decimal(amount) > 0:
+            for method, amt in (splits or [(self.cash, amount)]):
+                PaymentAllocation.objects.create(
+                    payment_method=method, source_model="billing.payment", source_id=p.pk,
+                    direction="inflow", amount=Decimal(amt), date=day,
+                )
+        return p
+
+    def ret(self, invoice, accepted_day, amount="100", *, status=Return.Status.ACCEPTED):
+        return Return.objects.create(
+            invoice=invoice, reference_number=self._ref("RTN"), status=status,
+            accepted_at=at(accepted_day) if status == Return.Status.ACCEPTED else None,
+            total_return_amount=Decimal(amount),
+        )
+
+    def get(self, view, params=None, user=None):
+        request = self.factory.get("/x/", params or {})
+        force_authenticate(request, user=user or self.admin)
+        return view.as_view()(request)
+
+
+class ComputeDayFiguresTests(DailySummaryBase):
+    def test_empty_day_is_all_zero(self):
+        f = compute_day_figures(D21)
+        self.assertEqual(f["total_invoices"], 0)
+        self.assertEqual(f["total_cash_collected"], 0)
+        self.assertEqual(f["total_returns"], 0)
+        self.assertEqual(f["payment_methods"], [])
+
+    def test_invoices_exclude_draft_data_entry_and_other_days(self):
+        self.invoice(D21, "1000")
+        self.invoice(D21, "250", status=Invoice.Status.PARTIAL)
+        self.invoice(D21, "999", status=Invoice.Status.DRAFT)
+        self.invoice(D21, "999", data_entry=True)
+        self.invoice(D22, "999")
+        f = compute_day_figures(D21)
+        self.assertEqual(f["total_invoices"], 2)
+        self.assertEqual(f["total_invoices_amount"], Decimal("1250"))
+
+    def test_local_midnight_boundaries(self):
+        # 23:30 PKT on the 21st and 00:30 PKT on the 22nd are different local days
+        # (in UTC both would fall on the 21st).
+        self.invoice(D21, hour=23, minute=30)
+        self.invoice(D22, hour=0, minute=30)
+        self.assertEqual(compute_day_figures(D21)["total_invoices"], 1)
+        self.assertEqual(compute_day_figures(D22)["total_invoices"], 1)
+
+    def test_cash_split_advance_today_previous(self):
+        today_inv = self.invoice(D21, "1000")
+        old_inv = self.invoice(D20, "2000")
+        draft_inv = self.invoice(None, "3000", status=Invoice.Status.DRAFT, confirmed=False)
+        self.payment(today_inv, D21, "400")                              # today's invoice
+        self.payment(old_inv, D21, "300")                                # previous invoice
+        self.payment(draft_inv, D21, "200", note=ADVANCE_PAYMENT_NOTE)   # advance
+        self.payment(old_inv, D22, "999")                                # other day
+        f = compute_day_figures(D21)
+        self.assertEqual(f["total_payments"], 3)
+        self.assertEqual(f["total_cash_collected"], Decimal("900"))
+        self.assertEqual(f["advance_payments_count"], 1)
+        self.assertEqual(f["advance_payments_amount"], Decimal("200"))
+        self.assertEqual(f["cash_on_today_invoices"], Decimal("400"))
+        self.assertEqual(f["cash_on_previous_invoices"], Decimal("300"))
+        self.assertEqual(
+            f["total_cash_collected"],
+            f["advance_payments_amount"] + f["cash_on_today_invoices"] + f["cash_on_previous_invoices"],
+        )
+
+    def test_advance_on_invoice_confirmed_today_is_advance_not_today_bucket(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D21, "100", note=ADVANCE_PAYMENT_NOTE)
+        f = compute_day_figures(D21)
+        self.assertEqual(f["advance_payments_amount"], Decimal("100"))
+        self.assertEqual(f["cash_on_today_invoices"], 0)
+        self.assertEqual(f["cash_on_previous_invoices"], 0)
+
+    def test_deleted_payment_and_credit_note_excluded(self):
+        inv = self.invoice(D21)
+        self.payment(inv, D21, "100")
+        gone = self.payment(inv, D21, "700")
+        Payment.objects.filter(pk=gone.pk).update(is_deleted=True)
+        self.payment(inv, D21, "-50")  # return credit note
+        f = compute_day_figures(D21)
+        self.assertEqual(f["total_payments"], 1)
+        self.assertEqual(f["total_cash_collected"], Decimal("100"))
+
+    def test_returns_accepted_only_by_accepted_day(self):
+        inv = self.invoice(D20)
+        self.ret(inv, D21, "100")
+        self.ret(inv, D21, "50", status=Return.Status.PENDING)
+        self.ret(inv, D22, "70")
+        f = compute_day_figures(D21)
+        self.assertEqual(f["total_returns"], 1)
+        self.assertEqual(f["total_returns_amount"], Decimal("100"))
+
+    def test_payment_method_split(self):
+        inv = self.invoice(D21)
+        self.payment(inv, D21, "1000", splits=[(self.cash, "400"), (self.jazz, "600")])
+        self.payment(inv, D21, "200")
+        f = compute_day_figures(D21)
+        got = {m["name"]: Decimal(m["amount"]) for m in f["payment_methods"]}
+        self.assertEqual(got, {"Cash": Decimal("600"), "JazzCash": Decimal("600")})
+
+
+class CatchUpTests(DailySummaryBase):
+    def test_before_start_date_does_nothing(self):
+        with fake_today(D20):  # yesterday = 19th < start
+            self.assertEqual(catch_up_daily_summaries(), 0)
+        self.assertEqual(DailySummary.objects.count(), 0)
+
+    def test_freezes_every_finished_day_not_today(self):
+        with fake_today(D23):
+            self.assertEqual(catch_up_daily_summaries(), 3)  # 20, 21, 22
+        self.assertEqual(
+            list(DailySummary.objects.order_by("date").values_list("date", flat=True)), [D20, D21, D22],
+        )
+
+    def test_zero_activity_days_still_get_a_row(self):
+        with fake_today(D22):
+            catch_up_daily_summaries()
+        row = DailySummary.objects.get(date=D20)
+        self.assertEqual((row.total_invoices, row.total_payments, row.total_returns), (0, 0, 0))
+
+    def test_idempotent_and_o1_when_up_to_date(self):
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(catch_up_daily_summaries(), 0)
+        self.assertEqual(len(ctx), 1, [q["sql"][:80] for q in ctx])
+        self.assertEqual(DailySummary.objects.count(), 3)
+
+    def test_picks_up_after_the_last_frozen_day(self):
+        with fake_today(D22):
+            catch_up_daily_summaries()  # 20, 21
+        with fake_today(D23 + datetime.timedelta(days=1)):
+            self.assertEqual(catch_up_daily_summaries(), 2)  # 22, 23
+
+    def test_cap_per_call(self):
+        with fake_today(D20 + datetime.timedelta(days=40)):
+            self.assertEqual(catch_up_daily_summaries(), 31)
+            self.assertEqual(catch_up_daily_summaries(), 9)
+            self.assertEqual(catch_up_daily_summaries(), 0)
+
+    def test_frozen_row_equals_live_compute(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D21, "400")
+        self.ret(inv, D21, "50")
+        live = compute_day_figures(D21)
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            stored = get_daily_summary(D21)
+        for k, v in live.items():
+            self.assertEqual(stored[k], v, k)
+
+    def test_frozen_day_never_changes_afterwards(self):
+        inv = self.invoice(D21, "1000")
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            self.payment(inv, D21, "999")  # backdated payment after the freeze
+            self.invoice(D21, "5000")
+            stored = get_daily_summary(D21)
+        self.assertEqual(stored["total_invoices"], 1)
+        self.assertEqual(stored["total_cash_collected"], 0)
+
+    def test_unique_race_is_a_noop_not_an_error(self):
+        # Another request froze day 20 between our "latest day" read and our write.
+        from . import services
+        DailySummary.objects.create(date=D20)
+        self.assertFalse(services._freeze_day(D20))
+        self.assertEqual(DailySummary.objects.filter(date=D20).count(), 1)
+
+    def test_rebuild_overwrites(self):
+        DailySummary.objects.create(date=D21, total_invoices=99)
+        self.invoice(D21, "10")
+        rebuild_daily_summary(D21)
+        self.assertEqual(DailySummary.objects.get(date=D21).total_invoices, 1)
+
+
+class GetDailySummaryTests(DailySummaryBase):
+    def test_today_is_live_and_not_stored(self):
+        self.invoice(D23, "10")
+        with fake_today(D23):
+            s = get_daily_summary(D23)
+        self.assertTrue(s["is_live"])
+        self.assertFalse(s["is_frozen"])
+        self.assertEqual(s["total_invoices"], 1)
+        self.assertEqual(DailySummary.objects.count(), 0)
+
+    def test_past_day_without_row_is_computed_not_stored(self):
+        self.invoice(D21, "10")
+        with fake_today(D23):
+            s = get_daily_summary(D21)
+        self.assertFalse(s["is_frozen"])
+        self.assertEqual(s["total_invoices"], 1)
+
+    def test_nav_dates_and_net_outstanding_and_no_activity_flag(self):
+        inv = self.invoice(D20, "1000")
+        self.payment(inv, D20, "300")
+        with fake_today(D23):
+            first = get_daily_summary(D20)
+            today = get_daily_summary(D23)
+        self.assertIsNone(first["prev_date"])
+        self.assertEqual(first["next_date"], D21)
+        self.assertIsNone(today["next_date"])
+        self.assertEqual(first["net_outstanding_today_invoices"], Decimal("700"))
+        self.assertTrue(first["has_activity"])
+        self.assertFalse(today["has_activity"])
+
+
+class DailySummaryApiTests(DailySummaryBase):
+    def test_summary_endpoint_freezes_and_serves(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D21, "400", splits=[(self.cash, "100"), (self.jazz, "300")])
+        with fake_today(D23):
+            r = self.get(DailySummaryView, {"date": "2026-12-21"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data["is_frozen"])
+        self.assertEqual(Decimal(r.data["total_cash_collected"]), Decimal("400"))
+        self.assertEqual(Decimal(r.data["net_outstanding_today_invoices"]), Decimal("600"))
+        self.assertEqual({m["name"] for m in r.data["payment_methods"]}, {"Cash", "JazzCash"})
+        self.assertTrue(DailySummary.objects.filter(date=D20).exists())  # catch-up ran
+
+    def test_default_date_is_today_live(self):
+        self.invoice(D23, "10")
+        with fake_today(D23):
+            r = self.get(DailySummaryView)
+        self.assertTrue(r.data["is_live"])
+        self.assertEqual(r.data["total_invoices"], 1)
+
+    def test_out_of_range_dates_400(self):
+        with fake_today(D23):
+            self.assertEqual(self.get(DailySummaryView, {"date": "2026-12-19"}).status_code, 400)
+            self.assertEqual(self.get(DailySummaryView, {"date": "2026-12-24"}).status_code, 400)
+            self.assertEqual(self.get(DailySummaryPaymentsView, {"date": "2026-12-19"}).status_code, 400)
+
+    def test_non_admin_forbidden_everywhere(self):
+        plain = User.objects.create_user(email="p@example.com", password="Us3r-secret!", first_name="P", last_name="U")
+        with fake_today(D23):
+            for view in (DailySummaryView, DailySummaryInvoicesView, DailySummaryPaymentsView,
+                         DailySummaryReturnsView, DailySummaryPrintView):
+                self.assertEqual(self.get(view, user=plain).status_code, 403, view.__name__)
+
+    def test_lists_match_headers_and_tag_payments(self):
+        today_inv = self.invoice(D21, "1000")
+        old_inv = self.invoice(D20, "2000")
+        draft_inv = self.invoice(None, "3000", status=Invoice.Status.DRAFT, confirmed=False)
+        self.payment(today_inv, D21, "400")
+        self.payment(old_inv, D21, "300")
+        self.payment(draft_inv, D21, "200", note=ADVANCE_PAYMENT_NOTE)
+        self.ret(old_inv, D21, "100")
+        with fake_today(D23):
+            summary = self.get(DailySummaryView, {"date": "2026-12-21"}).data
+            inv = self.get(DailySummaryInvoicesView, {"date": "2026-12-21"}).data
+            pay = self.get(DailySummaryPaymentsView, {"date": "2026-12-21"}).data
+            ret = self.get(DailySummaryReturnsView, {"date": "2026-12-21"}).data
+        self.assertEqual(inv["count"], summary["total_invoices"])
+        self.assertEqual(pay["count"], summary["total_payments"])
+        self.assertEqual(ret["count"], summary["total_returns"])
+        tags = sorted((p["is_advance"], p["invoice_when"]) for p in pay["results"])
+        self.assertEqual(tags, [(False, "previous"), (False, "today"), (True, "advance")])
+
+    def test_query_counts_are_fixed(self):
+        inv = self.invoice(D21, "1000")
+        for _ in range(30):  # more than one page — query count must not scale with rows
+            self.payment(inv, D21, "1")
+            self.invoice(D21, "1")
+        with fake_today(D23):
+            self.get(DailySummaryView, {"date": "2026-12-21"})  # freeze once
+            for view, limit in (
+                (DailySummaryView, 3), (DailySummaryInvoicesView, 4),
+                (DailySummaryPaymentsView, 4), (DailySummaryReturnsView, 4),
+            ):
+                with CaptureQueriesContext(connection) as ctx:
+                    r = self.get(view, {"date": "2026-12-21"})
+                self.assertEqual(r.status_code, 200)
+                self.assertLessEqual(len(ctx), limit, (view.__name__, [q["sql"][:90] for q in ctx]))
+
+    def test_live_today_query_count(self):
+        inv = self.invoice(D23, "1000")
+        self.payment(inv, D23, "100")
+        with fake_today(D23):
+            self.get(DailySummaryView)  # warm catch-up
+            with CaptureQueriesContext(connection) as ctx:
+                self.get(DailySummaryView)
+        # 1 latest-frozen check + invoices + payments + returns + method split
+        self.assertLessEqual(len(ctx), 6, [q["sql"][:90] for q in ctx])
+
+    def test_print_view_renders_pdf(self):
+        inv = self.invoice(D21)
+        self.payment(inv, D21, "100")
+        with fake_today(D23):
+            r = self.get(DailySummaryPrintView, {"date": "2026-12-21"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/pdf")

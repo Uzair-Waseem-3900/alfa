@@ -1,6 +1,11 @@
 from django.urls import path
 
 from .views import (
+    DailySummaryInvoicesView,
+    DailySummaryPaymentsView,
+    DailySummaryPrintView,
+    DailySummaryReturnsView,
+    DailySummaryView,
     AssetDepreciationReportPrintView,
     AssetDepreciationReportView,
     CashCollectedReportPrintView,
@@ -32,6 +37,12 @@ from .views import (
 )
 
 urlpatterns = [
+    path("daily-summary/", DailySummaryView.as_view(), name="report-daily-summary"),
+    path("daily-summary/invoices/", DailySummaryInvoicesView.as_view(), name="report-daily-summary-invoices"),
+    path("daily-summary/payments/", DailySummaryPaymentsView.as_view(), name="report-daily-summary-payments"),
+    path("daily-summary/returns/", DailySummaryReturnsView.as_view(), name="report-daily-summary-returns"),
+    path("daily-summary/print/", DailySummaryPrintView.as_view(), name="report-daily-summary-print"),
+
     path("invoices/", InvoicesReportView.as_view(), name="report-invoices"),
     path("invoices/print/", InvoicesReportPrintView.as_view(), name="report-invoices-print"),
 

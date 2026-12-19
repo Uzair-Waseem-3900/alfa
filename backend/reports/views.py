@@ -4,7 +4,9 @@ from rest_framework.views import APIView
 
 from .pdf_service import generate_report_pdf_bytes
 from .permissions import IsAdminOrSuperuser
+from .services import catch_up_daily_summaries
 from .selectors import (
+    get_daily_summary,
     get_asset_depreciation_report_queryset,
     get_asset_depreciation_report_stats,
     get_asset_depreciation_report_stats_all_time,
@@ -48,6 +50,9 @@ from .selectors import (
     get_stock_movement_report_stats_all_time,
 )
 from .serializers import (
+    DailySummaryDateFilterSerializer,
+    DailySummaryPaymentItemSerializer,
+    DailySummarySerializer,
     AssetDepreciationReportItemSerializer,
     CustomerReturnReportItemSerializer,
     ExpenseReportItemSerializer,
@@ -1051,6 +1056,123 @@ class StockMovementReportPrintView(APIView):
             ],
             rows=rows,
             stats=[{"label": _humanize(k), "value": v} for k, v in stats.items()],
+        )
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        return response
+
+
+# ---------------------------------------------------------------------------
+# Daily Summary report — one screen: headers + three paginated lists
+# ---------------------------------------------------------------------------
+
+def _daily_summary_date(request):
+    """Validated local date for ?date= (defaults to today)."""
+    filters = DailySummaryDateFilterSerializer(data=request.query_params)
+    filters.is_valid(raise_exception=True)
+    return filters.get_date()
+
+
+class DailySummaryView(generics.RetrieveAPIView):
+    """
+    GET /reports/daily-summary/?date=YYYY-MM-DD   (default: today)
+
+    Stored (frozen) row for a finished day — O(1). Today is computed live
+    from the day's own rows. Runs the same catch-up as /api/system/catch-up/
+    first (1 indexed query when already up to date), so a client who opens
+    this page without ever loading the admin dashboard still gets every
+    finished day frozen.
+    """
+    permission_classes = [IsAdminOrSuperuser]
+    serializer_class   = DailySummarySerializer
+
+    def get_object(self):
+        catch_up_daily_summaries()
+        return get_daily_summary(_daily_summary_date(self.request))
+
+
+class DailySummaryInvoicesView(generics.ListAPIView):
+    """GET /reports/daily-summary/invoices/?date= — that day's invoices (paginated)."""
+    permission_classes = [IsAdminOrSuperuser]
+    serializer_class   = InvoiceReportItemSerializer
+
+    def get_queryset(self):
+        return get_invoices_report_queryset(date=_daily_summary_date(self.request).isoformat())
+
+
+class DailySummaryPaymentsView(generics.ListAPIView):
+    """GET /reports/daily-summary/payments/?date= — that day's payments (paginated)."""
+    permission_classes = [IsAdminOrSuperuser]
+    serializer_class   = DailySummaryPaymentItemSerializer
+
+    def get_queryset(self):
+        return get_cash_collected_report_queryset(date=_daily_summary_date(self.request).isoformat())
+
+
+class DailySummaryReturnsView(generics.ListAPIView):
+    """GET /reports/daily-summary/returns/?date= — that day's accepted returns (paginated)."""
+    permission_classes = [IsAdminOrSuperuser]
+    serializer_class   = CustomerReturnReportItemSerializer
+
+    def get_queryset(self):
+        return get_customer_returns_report_queryset(date=_daily_summary_date(self.request).isoformat())
+
+
+class DailySummaryPrintView(APIView):
+    """
+    GET /reports/daily-summary/print/?date= — one PDF: the day's headers as
+    the stats block + one combined activity table (Type column). Merging the
+    three lists in Python is bounded to ONE day's rows — not history — so it
+    is the one deliberately unpaginated read in this feature.
+    """
+    permission_classes = [IsAdminOrSuperuser]
+
+    COLUMNS = [
+        {"key": "type", "label": "Type"}, {"key": "reference", "label": "Reference #"},
+        {"key": "bill", "label": "Bill #"}, {"key": "customer", "label": "Customer"},
+        {"key": "amount", "label": "Amount"}, {"key": "detail", "label": "Detail"},
+    ]
+
+    def get(self, request):
+        day = _daily_summary_date(request)
+        data = get_daily_summary(day)
+        iso = day.isoformat()
+
+        rows = []
+        for r in InvoiceReportItemSerializer(get_invoices_report_queryset(date=iso), many=True).data:
+            rows.append({
+                "type": "Invoice", "reference": r["bill_number"], "bill": r["bill_number"],
+                "customer": r["customer_name"], "amount": r["grand_total"], "detail": r["payment_status"],
+            })
+        for r in DailySummaryPaymentItemSerializer(get_cash_collected_report_queryset(date=iso), many=True).data:
+            rows.append({
+                "type": "Payment", "reference": r["reference_number"], "bill": r["invoice_bill_number"],
+                "customer": r["customer_name"], "amount": r["amount"],
+                "detail": ("Advance - " if r["is_advance"] else "") + (r["method_display"] or ""),
+            })
+        for r in CustomerReturnReportItemSerializer(get_customer_returns_report_queryset(date=iso), many=True).data:
+            rows.append({
+                "type": "Return", "reference": r["reference_number"], "bill": r["bill_number"],
+                "customer": r["customer_name"], "amount": r["total_return_amount"], "detail": "",
+            })
+
+        stats = [
+            {"label": "Total Invoices", "value": data["total_invoices"]},
+            {"label": "Invoices Amount", "value": data["total_invoices_amount"]},
+            {"label": "Total Cash Collected", "value": data["total_cash_collected"]},
+            {"label": "Total Payments Received", "value": data["total_payments"]},
+            {"label": "Advance Payments", "value": data["advance_payments_amount"]},
+            {"label": "Collected On Today's Invoices", "value": data["cash_on_today_invoices"]},
+            {"label": "Collected On Previous Invoices", "value": data["cash_on_previous_invoices"]},
+            {"label": "Net Outstanding From Today's Invoices", "value": data["net_outstanding_today_invoices"]},
+            {"label": "Total Returns", "value": data["total_returns"]},
+            {"label": "Returns Amount", "value": data["total_returns_amount"]},
+        ] + [{"label": f"Via {m['name']}", "value": m["amount"]} for m in data["payment_methods"]]
+
+        pdf_bytes, filename = generate_report_pdf_bytes(
+            title="Daily Summary Report",
+            filter_description=f"Date: {iso}" + ("" if data["has_activity"] else " — no work done on this day"),
+            columns=self.COLUMNS, rows=rows, stats=stats,
         )
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'inline; filename="{filename}"'

@@ -76,6 +76,7 @@ import BalanceSheetPage from './pages/accounting/BalanceSheetPage';
 
 // Reports pages
 import ReportsHomePage from './pages/reports/ReportsHomePage';
+import DailySummaryReportPage from './pages/reports/DailySummaryReportPage';
 import InvoicesReportPage from './pages/reports/InvoicesReportPage';
 import CashCollectedReportPage from './pages/reports/CashCollectedReportPage';
 import ExpensesReportPage from './pages/reports/ExpensesReportPage';
@@ -605,6 +606,14 @@ const AppContent = () => {
           <ProtectedRoute>
             <Layout>
               <InvoicesReportPage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+
+        <Route path="/reports/daily-summary" element={
+          <ProtectedRoute>
+            <Layout>
+              <DailySummaryReportPage />
             </Layout>
           </ProtectedRoute>
         } />

@@ -51,6 +51,12 @@ class ReportSalesManFilterSerializer(serializers.Serializer):
     sales_man_link_name_id = serializers.IntegerField(required=False, allow_null=True)
 
 
+class InvoiceReportPaymentStatusFilterSerializer(serializers.Serializer):
+    payment_status = serializers.ChoiceField(
+        choices=["unpaid", "partial", "paid"], required=False,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Invoices report — lightweight list item (not the full InvoiceReadSerializer)
 # ---------------------------------------------------------------------------

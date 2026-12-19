@@ -24,6 +24,19 @@ const filterConfig = [
     { name: 'date_to', label: 'Date To', type: 'date' },
 ];
 
+const extraSelects = [
+    {
+        name: 'payment_status',
+        label: 'Payment Status',
+        placeholder: 'All Payment Status',
+        options: [
+            { value: 'unpaid', label: 'Unpaid' },
+            { value: 'partial', label: 'Partial' },
+            { value: 'paid', label: 'Paid' },
+        ],
+    },
+];
+
 const columns = [
     { key: 'bill_number', label: 'Bill #', width: '140px' },
     { key: 'customer_name', label: 'Customer' },
@@ -123,6 +136,7 @@ const InvoicesReportPage = () => {
                 {showFilters && (
                     <SalesManReportFilterBar
                         dateFilters={filterConfig}
+                        extraSelects={extraSelects}
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />
@@ -155,7 +169,7 @@ const InvoicesReportPage = () => {
                     {results.length === 0 ? (
                         <EmptyState
                             title="No Invoices Found"
-                            description="Try adjusting your date filters"
+                            description="Try adjusting your filters"
                         />
                     ) : (
                         <>

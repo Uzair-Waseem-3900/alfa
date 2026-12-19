@@ -861,3 +861,61 @@ class SalesManReportFilterTests(ReportsTestBase):
         query_params = {"sales_man_id": str(self.sm1.id)}
         self.assertNotIn("Sales man", _describe_filters(query_params, supports_sales_man_filter=False))
         self.assertIn("Sales man", _describe_filters(query_params, supports_sales_man_filter=True))
+
+
+class InvoicesReportPaymentStatusFilterTests(ReportsTestBase):
+    """?payment_status= on the Invoices report (list, stats, print)."""
+
+    def setUp(self):
+        super().setUp()
+        self.inv = {}
+        for status in ("unpaid", "partial", "paid"):
+            self.inv[status] = Invoice.objects.create(
+                bill_number=f"BILL-PS-{status}", customer=self.customer,
+                status=Invoice.Status.CONFIRMED, payment_status=status,
+                grand_total=Decimal("100"), remaining_amount=Decimal("100"),
+                confirmed_at=timezone.make_aware(datetime.combine(date(2026, 5, 1), time(12, 0))),
+            )
+
+    def _get(self, params, user=None, view=InvoicesReportView):
+        request = self.factory.get("/reports/invoices/", params)
+        force_authenticate(request, user=user or self.admin)
+        return view.as_view()(request)
+
+    def test_each_status_filters_list_and_stats(self):
+        for status in ("unpaid", "partial", "paid"):
+            response = self._get({"payment_status": status})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual({r["id"] for r in response.data["results"]}, {self.inv[status].id})
+            # Stats follow the filtered set, not the all-time total.
+            self.assertEqual(response.data["stats"]["total_invoices"], 1)
+
+    def test_no_param_unchanged(self):
+        response = self._get({})
+        self.assertEqual(len(response.data["results"]), 3)
+
+    def test_combines_with_date_filter(self):
+        response = self._get({"payment_status": "paid", "date": "2026-05-01"})
+        self.assertEqual({r["id"] for r in response.data["results"]}, {self.inv["paid"].id})
+        response = self._get({"payment_status": "paid", "date": "2026-05-02"})
+        self.assertEqual(response.data["results"], [])
+
+    def test_invalid_value_is_400(self):
+        self.assertEqual(self._get({"payment_status": "bogus"}).status_code, 400)
+
+    def test_non_admin_forbidden(self):
+        user = User.objects.create_user(
+            email="plain@example.com", password="Us3r-secret!", first_name="P", last_name="U",
+        )
+        self.assertEqual(self._get({"payment_status": "paid"}, user=user).status_code, 403)
+
+    def test_print_view_applies_filter(self):
+        from .views import InvoicesReportPrintView
+        response = self._get({"payment_status": "paid"}, view=InvoicesReportPrintView)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._get({"payment_status": "bogus"}, view=InvoicesReportPrintView).status_code, 400)
+
+    def test_query_count_fixed(self):
+        with CaptureQueriesContext(connection) as ctx:
+            self._get({"payment_status": "partial"})
+        self.assertLessEqual(len(ctx), 6, [q["sql"][:80] for q in ctx])

@@ -63,6 +63,7 @@ from .serializers import (
     RecurringExpenseReportItemSerializer,
     ReportDateFilterSerializer,
     ReportSalesManFilterSerializer,
+    InvoiceReportPaymentStatusFilterSerializer,
     StockMovementReportItemSerializer,
 )
 
@@ -97,6 +98,13 @@ def _get_sales_man_filters(request) -> dict:
     return filters.validated_data
 
 
+def _get_payment_status_filter(request) -> dict:
+    """Validated {payment_status} — Invoices report only."""
+    filters = InvoiceReportPaymentStatusFilterSerializer(data=request.query_params)
+    filters.is_valid(raise_exception=True)
+    return filters.validated_data
+
+
 class InvoicesReportView(generics.ListAPIView):
     """
     GET /reports/invoices/
@@ -106,6 +114,7 @@ class InvoicesReportView(generics.ListAPIView):
         date      : YYYY-MM-DD — exact day
         date_from : YYYY-MM-DD — range start
         date_to   : YYYY-MM-DD — range end
+        payment_status : unpaid | partial | paid (optional, ANDed with the rest)
 
     Response (paginated):
         {"count": int, "total_pages": int, "current_page": int, "page_size": int,
@@ -118,14 +127,18 @@ class InvoicesReportView(generics.ListAPIView):
     def get_queryset(self):
         filters = ReportDateFilterSerializer(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
-        return get_invoices_report_queryset(**filters.validated_data, **_get_sales_man_filters(self.request))
+        return get_invoices_report_queryset(
+            **filters.validated_data, **_get_sales_man_filters(self.request),
+            **_get_payment_status_filter(self.request),
+        )
 
     def list(self, request, *args, **kwargs):
         queryset = self.get_queryset()
         # No filter → read the pre-synced CashFlow total (instant at any scale).
         # Filtered → stats computed over the FULL filtered queryset, before
-        # pagination slices it down to one page.
-        if _has_date_filter(request) or _has_sales_man_filter(request):
+        # pagination slices it down to one page. payment_status also forces
+        # the live path — the all-time CashFlow total can't represent it.
+        if _has_date_filter(request) or _has_sales_man_filter(request) or request.query_params.get("payment_status"):
             stats = get_invoices_report_stats(queryset)
         else:
             stats = get_invoices_report_stats_all_time()
@@ -674,7 +687,10 @@ class AssetDepreciationReportView(generics.ListAPIView):
 # result set at once, by design).
 # ---------------------------------------------------------------------------
 
-def _describe_filters(query_params, *, supports_sales_man_filter: bool = False) -> str:
+def _describe_filters(
+    query_params, *, supports_sales_man_filter: bool = False,
+    supports_payment_status_filter: bool = False,
+) -> str:
     """
     supports_sales_man_filter must match the calling view's own flag —
     otherwise a sales_man_id/sales_man_link_name_id param that a given
@@ -710,6 +726,11 @@ def _describe_filters(query_params, *, supports_sales_man_filter: bool = False) 
             if link_name:
                 parts.append(f"Link name: {link_name.name}")
 
+    if supports_payment_status_filter:
+        payment_status = query_params.get("payment_status")
+        if payment_status in ("unpaid", "partial", "paid"):
+            parts.append(f"Payment status: {payment_status.title()}")
+
     return " — ".join(parts) if parts else "All records — no filter applied"
 
 
@@ -737,6 +758,8 @@ class BaseReportPrintView(APIView):
     serializer_class    = None
     stats_needs_filters = False
     supports_sales_man_filter = False
+    # Invoices report only: also accept ?payment_status= (see _get_payment_status_filter).
+    supports_payment_status_filter = False
 
     def get(self, request):
         filters_serializer = ReportDateFilterSerializer(data=request.query_params)
@@ -744,12 +767,14 @@ class BaseReportPrintView(APIView):
         filters = filters_serializer.validated_data
 
         sales_man_filters = _get_sales_man_filters(request) if self.supports_sales_man_filter else {}
-        queryset = self.queryset_fn(**filters, **sales_man_filters)
+        payment_status_filter = _get_payment_status_filter(request) if self.supports_payment_status_filter else {}
+        queryset = self.queryset_fn(**filters, **sales_man_filters, **payment_status_filter)
 
         has_filter = (
             request.query_params.get("date") or request.query_params.get("date_from")
             or request.query_params.get("date_to")
             or (self.supports_sales_man_filter and _has_sales_man_filter(request))
+            or payment_status_filter.get("payment_status")
         )
         if has_filter:
             stats = (
@@ -765,6 +790,7 @@ class BaseReportPrintView(APIView):
             title=self.title,
             filter_description=_describe_filters(
                 request.query_params, supports_sales_man_filter=self.supports_sales_man_filter,
+                supports_payment_status_filter=self.supports_payment_status_filter,
             ),
             columns=self.columns,
             rows=rows,
@@ -788,6 +814,7 @@ class InvoicesReportPrintView(BaseReportPrintView):
     stats_all_time_fn = staticmethod(get_invoices_report_stats_all_time)
     serializer_class  = InvoiceReportItemSerializer
     supports_sales_man_filter = True
+    supports_payment_status_filter = True
 
 
 class CashCollectedReportPrintView(BaseReportPrintView):

@@ -12,6 +12,7 @@ from .views import (
     DraftInvoiceListView,
     DraftStockInvoicesView,
     DraftStockListView,
+    DraftStockPrintView,
     DraftStockSummaryView,
     DueInvoiceListView,
     InvoiceConfirmView,
@@ -85,6 +86,7 @@ urlpatterns = [
 
     # Draft Stock — what draft invoices currently reserve (read-only, all roles)
     path("draft-stock/", DraftStockListView.as_view(), name="draft-stock-list"),
+    path("draft-stock/print/", DraftStockPrintView.as_view(), name="draft-stock-print"),
     path("draft-stock/summary/", DraftStockSummaryView.as_view(), name="draft-stock-summary"),
     path("draft-stock/<int:product_id>/invoices/", DraftStockInvoicesView.as_view(), name="draft-stock-invoices"),
 

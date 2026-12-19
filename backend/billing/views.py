@@ -1156,3 +1156,57 @@ class DraftStockInvoicesView(generics.ListAPIView):
             sales_man_id=p.get("sales_man_id"),
             sales_man_link_name_id=p.get("sales_man_link_name_id"),
         )
+
+
+class DraftStockPrintView(generics.GenericAPIView):
+    """
+    GET /billing/draft-stock/print/?search=&sales_man_id=&sales_man_link_name_id=
+    PDF of exactly what the page lists under the same applied filters —
+    product name + reserved quantity only. Reuses get_draft_stock_rows (same
+    numbers as the screen) and the shared report PDF template/renderer
+    (reports.pdf_service), like every other report print.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Lazy imports: accounting/reports import billing at module level.
+        from accounting.views import _cap_print_rows
+        from reports.pdf_service import generate_report_pdf_bytes
+        from reports.views import _describe_filters
+
+        p = request.query_params
+        all_rows = list(
+            get_draft_stock_rows(
+                search=p.get("search"),
+                sales_man_id=p.get("sales_man_id"),
+                sales_man_link_name_id=p.get("sales_man_link_name_id"),
+            )
+        )
+        # Stats come from the full set; only the printed rows are capped
+        # (loudly — the notice goes into the filter line).
+        total_units = sum(r["reserved"] for r in all_rows)
+        rows, truncation_notice = _cap_print_rows(all_rows, noun="products")
+
+        description = _describe_filters(p, supports_sales_man_filter=True)
+        if (p.get("search") or "").strip():
+            description = f"Search: {p['search'].strip()}" + (
+                "" if description.startswith("All records") else f" — {description}"
+            )
+
+        pdf_bytes, filename = generate_report_pdf_bytes(
+            title="Draft Stock Report",
+            filter_description=description + truncation_notice,
+            columns=[
+                {"key": "name", "label": "Product"},
+                {"key": "reserved", "label": "Reserved Qty"},
+            ],
+            rows=DraftStockRowSerializer(rows, many=True).data,
+            stats=[
+                {"label": "Products", "value": len(all_rows)},
+                {"label": "Total Reserved Units", "value": total_units},
+            ],
+        )
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        return response
+

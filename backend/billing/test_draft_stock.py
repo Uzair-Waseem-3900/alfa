@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import force_authenticate
@@ -12,7 +14,9 @@ from .services import create_customer
 from .selectors import get_reserved_quantities_for_products
 from .services import create_invoice, delete_invoice
 from .tests import BillingTestBase, make_normal_user
-from .views import DraftStockInvoicesView, DraftStockListView, DraftStockSummaryView
+from .views import (
+    DraftStockInvoicesView, DraftStockListView, DraftStockPrintView, DraftStockSummaryView,
+)
 
 
 class DraftStockTests(BillingTestBase):
@@ -234,4 +238,36 @@ class DraftStockTests(BillingTestBase):
         with CaptureQueriesContext(connection) as ctx:
             self.get(DraftStockListView, self.admin, {"sales_man_id": sm1.id})
         self.assertLessEqual(len(ctx), 3)
+
+    # -- print ------------------------------------------------------------
+    def _print(self, user=None, params=None):
+        with mock.patch(
+            "reports.pdf_service.generate_report_pdf_bytes", return_value=(b"%PDF-fake", "x.pdf"),
+        ) as gen:
+            response = self.get(DraftStockPrintView, user, params)
+        return response, gen
+
+    def test_print_matches_screen_rows_under_filters(self):
+        sm1, sm2, ln1, ln2 = self._salesman_setup()
+        response, gen = self._print(self.admin, {"sales_man_id": sm1.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        kw = gen.call_args.kwargs
+        self.assertEqual([c["key"] for c in kw["columns"]], ["name", "reserved"])
+        self.assertEqual([(r["name"], r["reserved"]) for r in kw["rows"]], [("Alpha Widget", 3)])
+        self.assertIn("Sales man: Sam One", kw["filter_description"])
+        self.assertEqual({s["label"]: s["value"] for s in kw["stats"]},
+                         {"Products": 1, "Total Reserved Units": 3})
+
+        response, gen = self._print(self.admin, {"search": "beta", "sales_man_id": sm2.id})
+        kw = gen.call_args.kwargs
+        self.assertEqual([(r["name"], r["reserved"]) for r in kw["rows"]], [("Beta Gadget", 2)])
+        self.assertIn("Search: beta", kw["filter_description"])
+
+    def test_print_unfiltered_and_permissions(self):
+        self._salesman_setup()
+        response, gen = self._print(self.admin)
+        self.assertEqual(len(gen.call_args.kwargs["rows"]), 2)
+        self.assertIn(self._print(None)[0].status_code, (401, 403))
+        self.assertEqual(self._print(make_normal_user())[0].status_code, 200)
 

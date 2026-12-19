@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, Printer, SlidersHorizontal, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { printReport } from '../../utils/print';
+import { extractErrorMessage } from '../../utils/errorMessage';
 import { billingApi } from '../../services/billingApi';
 import { useDraftStockSummary } from '../../hooks/useBilling';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
@@ -36,6 +39,8 @@ const Figure = ({ label, value, boxClass = 'bg-neutral-50', tone = 'text-neutral
 
 const DraftStockPage = () => {
     const { user } = useAuth();
+    const { toast } = useToast();
+    const [printing, setPrinting] = useState(false);
     // The sales-man list endpoint is admin-only; everyone else still gets the Link Name select.
     const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
     const [showFilters, setShowFilters] = useState(false);
@@ -71,6 +76,21 @@ const DraftStockPage = () => {
         setFilters(applied);
         setOpened({});
         setExpanded({});
+    };
+
+    // Prints exactly what the list shows: the applied search + sales man / link name.
+    const handlePrint = async () => {
+        setPrinting(true);
+        try {
+            await printReport('/billing/draft-stock/print/', {
+                ...filters,
+                ...(searchTerm ? { search: searchTerm } : {}),
+            });
+        } catch (err) {
+            toast.error(extractErrorMessage(err, 'Failed to print Draft Stock'));
+        } finally {
+            setPrinting(false);
+        }
     };
 
     const handleResetFilters = () => {
@@ -124,6 +144,9 @@ const DraftStockPage = () => {
                             Clear All
                         </Button>
                     )}
+                    <Button variant="secondary" icon={Printer} onClick={handlePrint} loading={printing}>
+                        Print
+                    </Button>
                 </div>
 
                 {showFilters && (

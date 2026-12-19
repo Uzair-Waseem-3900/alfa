@@ -61,6 +61,7 @@ from .services import (
     delete_customer,
     delete_invoice,
     delete_payment,
+    settle_invoice,
     set_invoice_item_shelf_allocations,
     set_return_item_shelf_allocations,
     start_recovery,
@@ -356,6 +357,21 @@ class InvoiceConfirmView(generics.UpdateAPIView):
 
     def post(self, request, *args, **kwargs):
         invoice = confirm_invoice(invoice_id=self.kwargs["pk"], user=request.user)
+        return Response(InvoiceReadSerializer(invoice, context={"request": request}).data, status=status.HTTP_200_OK)
+
+
+class InvoiceSettleView(generics.UpdateAPIView):
+    """
+    POST /billing/invoices/<pk>/settle/
+    Writes off the invoice's remaining balance and marks it paid — no cash is
+    received or recorded. Permanent. Admin + superuser only.
+    """
+    permission_classes = [IsAdminOrSuperuser]
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        settle_invoice(invoice_id=self.kwargs["pk"], user=request.user)
+        invoice = get_invoice_by_id(self.kwargs["pk"])
         return Response(InvoiceReadSerializer(invoice, context={"request": request}).data, status=status.HTTP_200_OK)
 
 

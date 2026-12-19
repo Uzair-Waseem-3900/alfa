@@ -80,6 +80,7 @@ def compute_month_figures_in_one_query(first_day, last_day, period: str) -> dict
     from django.db.models.functions import Coalesce
 
     from assets.models import AssetDisposal, AssetValuationEntry
+    from billing.models import InvoiceSettlement
     from cash_flow.models import Expense
     from cash_management.models import CashAdjustment
     from purchases.models import LostInventoryRecord, LostInventoryRecovery
@@ -121,6 +122,10 @@ def compute_month_figures_in_one_query(first_day, last_day, period: str) -> dict
             _recurring=scalar(
                 RecurringExpenseAssignmentPayment.objects.filter(
                     is_deleted=False, payment_date__gte=first_day, payment_date__lte=last_day),
+                "amount"),
+            _settlements=scalar(
+                InvoiceSettlement.objects.filter(
+                    settled_date__gte=first_day, settled_date__lte=last_day),
                 "amount"),
             _gst=scalar(
                 TaxPayment.objects.filter(
@@ -165,7 +170,7 @@ def compute_month_figures_in_one_query(first_day, last_day, period: str) -> dict
                     disposal_date__gte=first_day, disposal_date__lte=last_day),
                 "worth_at_disposal"),
         ).values(
-                "_expenses", "_recurring", "_gst", "_wht", "_lost_cash", "_found_cash",
+                "_expenses", "_recurring", "_settlements", "_gst", "_wht", "_lost_cash", "_found_cash",
                 "_lost_inv", "_found_inv", "_depreciation",
                 "_disposal_sold", "_disposal_scrapped",
             ).first()
@@ -189,6 +194,7 @@ def compute_month_figures_in_one_query(first_day, last_day, period: str) -> dict
     return {
         "expenses_paid": g("_expenses"),
         "recurring_expenses_paid": g("_recurring"),
+        "settlement_writeoffs": g("_settlements"),
         "gst_paid": g("_gst"),
         "wht_paid": g("_wht"),
         "lost_cash": g("_lost_cash"),
@@ -215,6 +221,15 @@ def _compute_recurring_expenses_paid(first_day, last_day) -> Decimal:
 
     total = RecurringExpenseAssignmentPayment.objects.filter(
         is_deleted=False, payment_date__gte=first_day, payment_date__lte=last_day,
+    ).aggregate(total=Sum("amount"))["total"]
+    return total or Decimal("0")
+
+
+def _compute_settlement_writeoffs(first_day, last_day) -> Decimal:
+    from billing.models import InvoiceSettlement
+
+    total = InvoiceSettlement.objects.filter(
+        settled_date__gte=first_day, settled_date__lte=last_day,
     ).aggregate(total=Sum("amount"))["total"]
     return total or Decimal("0")
 
@@ -396,6 +411,7 @@ def _finalize_month(period: str, user=None) -> MonthlyProfit:
 
     expenses_paid            = _compute_expenses_paid(first_day, last_day)
     recurring_expenses_paid  = _compute_recurring_expenses_paid(first_day, last_day)
+    settlement_writeoffs      = _compute_settlement_writeoffs(first_day, last_day)
     gst_paid                  = _compute_gst_paid(first_day, last_day)
     wht_paid                  = _compute_wht_paid(first_day, last_day)
     lost_cash                 = _compute_lost_cash(first_day, last_day)
@@ -407,7 +423,7 @@ def _finalize_month(period: str, user=None) -> MonthlyProfit:
 
     net_profit = (
         row["net_gross_profit"]
-        - expenses_paid - recurring_expenses_paid - gst_paid - wht_paid
+        - expenses_paid - recurring_expenses_paid - settlement_writeoffs - gst_paid - wht_paid
         - lost_cash + found_cash - lost_inventory + found_inventory
         - depreciation + disposal_gain_loss
     )
@@ -423,6 +439,7 @@ def _finalize_month(period: str, user=None) -> MonthlyProfit:
                 gross_revenue=row["revenue"], gross_cogs=row["cogs"], gross_profit=row["gross_profit"],
                 net_revenue=row["net_revenue"], net_cogs=row["net_cogs"], net_gross_profit=row["net_gross_profit"],
                 expenses_paid=expenses_paid, recurring_expenses_paid=recurring_expenses_paid,
+                settlement_writeoffs=settlement_writeoffs,
                 gst_paid=gst_paid, wht_paid=wht_paid,
                 lost_cash=lost_cash, found_cash=found_cash,
                 lost_inventory=lost_inventory, found_inventory=found_inventory,

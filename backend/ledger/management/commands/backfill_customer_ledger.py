@@ -21,6 +21,7 @@ class Command(BaseCommand):
             add_customer_opening_balance_entry,
             add_customer_payment_entry,
             add_customer_return_entry,
+            add_customer_settlement_entry,
             add_sale_entry,
         )
 
@@ -92,6 +93,21 @@ class Command(BaseCommand):
                     "payment" : payment,
                 })
 
+        # Invoice settlements (write-offs) → settlement credit entries. Their
+        # backing Payment is NEGATIVE so the loop above never sees it.
+        from billing.models import InvoiceSettlement
+        for st in InvoiceSettlement.objects.filter(
+            invoice__is_deleted=False,
+        ).select_related("invoice__customer", "payment"):
+            if not CustomerLedgerEntry.objects.filter(payment=st.payment).exists():
+                transactions.append({
+                    "type"    : "settlement",
+                    "date"    : st.settled_date,
+                    "customer": st.invoice.customer,
+                    "payment" : st.payment,
+                    "amount"  : st.amount,
+                })
+
         # Accepted returns → return credit entries
         for ret in Return.objects.filter(
             is_deleted=False, status="accepted",
@@ -159,6 +175,16 @@ class Command(BaseCommand):
                         user=system_user,
                     )
                     self.stdout.write(f"  Advance entry: {txn['payment'].reference_number}")
+
+                elif txn["type"] == "settlement":
+                    add_customer_settlement_entry(
+                        customer=txn["customer"],
+                        payment=txn["payment"],
+                        amount=txn["amount"],
+                        date=txn["date"],
+                        user=system_user,
+                    )
+                    self.stdout.write(f"  Settlement entry: {txn['payment'].reference_number}")
 
                 elif txn["type"] == "return":
                     add_customer_return_entry(

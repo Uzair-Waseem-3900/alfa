@@ -64,7 +64,7 @@ const IncomeStatementPage = () => {
     };
 
     const totalOperatingExpenses = data
-        ? Number(data.expenses_paid) + Number(data.recurring_expenses_paid) + Number(data.gst_paid)
+        ? Number(data.expenses_paid) + Number(data.recurring_expenses_paid) + Number(data.settlement_writeoffs) + Number(data.gst_paid)
             + Number(data.wht_paid) + Number(data.depreciation)
         : 0;
 
@@ -142,6 +142,7 @@ const IncomeStatementPage = () => {
                             ))
                         )}
                         <Line label="Recurring Expenses" amount={data.recurring_expenses_paid} indent />
+                        <Line label="Settlement Write-offs" amount={data.settlement_writeoffs} indent />
                         <Line label="GST Paid" amount={data.gst_paid} indent />
                         <Line label="WHT Paid" amount={data.wht_paid} indent />
                         <Line label="Depreciation" amount={data.depreciation} indent />

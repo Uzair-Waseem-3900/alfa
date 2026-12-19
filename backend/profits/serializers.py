@@ -268,7 +268,7 @@ class MonthlyProfitDetailSerializer(serializers.ModelSerializer):
             "period",
             "gross_revenue", "gross_cogs", "gross_profit",
             "net_revenue", "net_cogs", "net_gross_profit",
-            "expenses_paid", "recurring_expenses_paid", "gst_paid", "wht_paid",
+            "expenses_paid", "recurring_expenses_paid", "settlement_writeoffs", "gst_paid", "wht_paid",
             "lost_cash", "found_cash", "lost_inventory", "found_inventory",
             "depreciation", "disposal_gain_loss",
             "net_profit",
@@ -297,6 +297,7 @@ class CurrentMonthProfitSerializer(serializers.Serializer):
     net_gross_profit            = serializers.DecimalField(max_digits=20, decimal_places=4)
     expenses_paid                = serializers.DecimalField(max_digits=20, decimal_places=4)
     recurring_expenses_paid      = serializers.DecimalField(max_digits=20, decimal_places=4)
+    settlement_writeoffs         = serializers.DecimalField(max_digits=20, decimal_places=4)
     gst_paid                      = serializers.DecimalField(max_digits=20, decimal_places=4)
     wht_paid                      = serializers.DecimalField(max_digits=20, decimal_places=4)
     lost_cash                      = serializers.DecimalField(max_digits=20, decimal_places=4)

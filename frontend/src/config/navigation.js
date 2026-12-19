@@ -1,6 +1,7 @@
 // Single source of truth for sidebar navigation. Pure data — role filtering
 // (isAdmin/isSuperuser) is applied at render time in Sidebar.jsx, not here.
 import {
+    HandCoins,
     LayoutDashboard, Users, User, Store, DollarSign, BookOpen, Calculator,
     DatabaseZap, ShoppingCart, FolderOpen, Library, Building2, Package,
     ClipboardList, Wallet, Undo2, BarChart3, FileText, Clock, TrendingUp,
@@ -197,6 +198,7 @@ export const navGroups = [
             { name: 'Sales Tax Report', path: '/reports/sales-tax', icon: Receipt },
             { name: 'Profit Margin Report', path: '/reports/profit-margin', icon: TrendingUp },
             { name: 'Net Profit Report', path: '/reports/net-profit', icon: LineChart },
+            { name: 'Settlement Report', path: '/reports/settlements', icon: HandCoins },
         ],
     },
 ];

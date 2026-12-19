@@ -11,6 +11,7 @@ const EntryTypeBadge = ({ type }) => {
         return: 'info',
         advance: 'warning',
         opening_balance: 'default',
+        settlement: 'warning',
     };
 
     const labels = {
@@ -20,6 +21,7 @@ const EntryTypeBadge = ({ type }) => {
         return: 'Return',
         advance: 'Advance',
         opening_balance: 'Opening Balance',
+        settlement: 'Settlement',
     };
 
     return <Badge variant={variants[type] || 'default'}>{labels[type] || type}</Badge>;
@@ -27,7 +29,7 @@ const EntryTypeBadge = ({ type }) => {
 
 EntryTypeBadge.propTypes = {
     type: PropTypes.oneOf([
-        'purchase', 'sale', 'payment', 'return', 'advance', 'opening_balance',
+        'purchase', 'sale', 'payment', 'return', 'advance', 'opening_balance', 'settlement',
     ]).isRequired,
 };
 

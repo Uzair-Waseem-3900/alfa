@@ -200,6 +200,7 @@ class CustomerLedgerEntry(models.Model):
         return           → return accepted           → credit increases (debt reduced)
         advance          → advance on draft invoice   → credit increases (paid upfront)
         opening_balance  → data-entry bootstrap       → debit increases (they owed from before go-live)
+        settlement       → invoice balance written off → credit increases (no money received)
     """
 
     class EntryType(models.TextChoices):
@@ -208,6 +209,7 @@ class CustomerLedgerEntry(models.Model):
         RETURN   = "return",   "Return"
         ADVANCE  = "advance",  "Advance Payment"
         OPENING_BALANCE = "opening_balance", "Opening Balance"
+        SETTLEMENT = "settlement", "Settlement"
 
     ledger          = models.ForeignKey(CustomerLedger, on_delete=models.PROTECT, related_name="entries")
     entry_type      = models.CharField(max_length=20, choices=EntryType.choices, db_index=True)

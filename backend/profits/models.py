@@ -65,6 +65,8 @@ class MonthlyProfit(models.Model):
                             help_text="FIFO cost of inventory lost this month (LostInventoryRecord created this month).")
     found_inventory    = models.DecimalField(max_digits=20, decimal_places=4, default=0,
                             help_text="Value of inventory recovered this month (LostInventoryRecovery dated this month, regardless of when originally lost) — added to profit.")
+    settlement_writeoffs      = models.DecimalField(max_digits=20, decimal_places=4, default=0,
+                                    help_text="Sum of billing.InvoiceSettlement amounts settled this month (balances written off, no cash received) — subtracted from net_profit only; gross/net_gross_profit are never reduced.")
     depreciation              = models.DecimalField(max_digits=20, decimal_places=4, default=0,
                                     help_text="Sum of AssetValuationEntry depreciation posted for this period.")
     disposal_gain_loss        = models.DecimalField(max_digits=20, decimal_places=4, default=0,

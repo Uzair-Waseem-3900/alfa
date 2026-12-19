@@ -69,6 +69,7 @@ export const billingApi = {
         update: (id, data) => api.patch(`/billing/invoices/${id}/`, data),
         delete: (id) => api.delete(`/billing/invoices/${id}/`),
         confirm: (id) => api.post(`/billing/invoices/${id}/confirm/`),
+        settle: (id) => api.post(`/billing/invoices/${id}/settle/`),
         getPaymentSummary: (id) => api.get(`/billing/invoices/${id}/payment-summary/`),
         print: (id, isDraft = false) =>
             api.get(`/billing/invoices/${id}/print/?is_draft=${isDraft}`, { responseType: 'blob' }),

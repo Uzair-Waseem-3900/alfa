@@ -196,6 +196,7 @@ def _compute_current_month_figures() -> dict:
     figures = compute_month_figures_in_one_query(first_day, last_day, period)
     expenses_paid           = figures["expenses_paid"]
     recurring_expenses_paid = figures["recurring_expenses_paid"]
+    settlement_writeoffs    = figures["settlement_writeoffs"]
     gst_paid                 = figures["gst_paid"]
     wht_paid                 = figures["wht_paid"]
     lost_cash                = figures["lost_cash"]
@@ -207,7 +208,7 @@ def _compute_current_month_figures() -> dict:
 
     net_profit = (
         row["net_gross_profit"]
-        - expenses_paid - recurring_expenses_paid - gst_paid - wht_paid
+        - expenses_paid - recurring_expenses_paid - settlement_writeoffs - gst_paid - wht_paid
         - lost_cash + found_cash - lost_inventory + found_inventory
         - depreciation + disposal_gain_loss
     )
@@ -223,6 +224,7 @@ def _compute_current_month_figures() -> dict:
         "net_gross_profit"          : row["net_gross_profit"],
         "expenses_paid"             : expenses_paid,
         "recurring_expenses_paid"   : recurring_expenses_paid,
+        "settlement_writeoffs"      : settlement_writeoffs,
         "gst_paid"                   : gst_paid,
         "wht_paid"                   : wht_paid,
         "lost_cash"                   : lost_cash,

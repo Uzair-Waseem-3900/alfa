@@ -79,6 +79,12 @@ export const reportsApi = {
             return api.get(`/reports/recurring-expenses/${query ? `?${query}` : ''}`);
         },
     },
+    settlements: {
+        get: (params = {}) => {
+            const query = new URLSearchParams(params).toString();
+            return api.get(`/reports/settlements/${query ? `?${query}` : ''}`);
+        },
+    },
     netProfit: {
         get: (params = {}) => {
             const query = new URLSearchParams(params).toString();

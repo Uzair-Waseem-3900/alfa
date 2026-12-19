@@ -369,6 +369,7 @@ class IncomeStatementPrintView(APIView):
         Expenses lines add up to their own subtotal."""
         total_opex = (
             Decimal(data["expenses_paid"]) + Decimal(data["recurring_expenses_paid"])
+            + Decimal(data["settlement_writeoffs"])
             + Decimal(data["gst_paid"]) + Decimal(data["wht_paid"]) + Decimal(data["depreciation"])
         )
 
@@ -391,6 +392,7 @@ class IncomeStatementPrintView(APIView):
                     *[{"label": b["category"] or "Uncategorized", "amount": _fmt(b["amount"])}
                       for b in data["expense_breakdown"]],
                     {"label": "Recurring Expenses", "amount": _fmt(data["recurring_expenses_paid"])},
+                    {"label": "Settlement Write-offs", "amount": _fmt(data["settlement_writeoffs"])},
                     {"label": "GST Paid", "amount": _fmt(data["gst_paid"])},
                     {"label": "WHT Paid", "amount": _fmt(data["wht_paid"])},
                     {"label": "Depreciation", "amount": _fmt(data["depreciation"])},

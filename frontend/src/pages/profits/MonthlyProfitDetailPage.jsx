@@ -269,6 +269,7 @@ const MonthlyProfitDetailPage = () => {
                 <div className="space-y-0">
                     <DeductionRow label="Expenses Paid" value={mp.expenses_paid} />
                     <DeductionRow label="Recurring Expenses Paid" value={mp.recurring_expenses_paid} hint="Rent, salaries, utilities, etc." />
+                    <DeductionRow label="Settlement Write-offs" value={mp.settlement_writeoffs} hint="Invoice balances written off (settled) — no cash received" />
                     <DeductionRow label="GST Paid" value={mp.gst_paid} />
                     <DeductionRow label="WHT Paid" value={mp.wht_paid} />
                     <DeductionRow label="Lost Cash" value={mp.lost_cash} />

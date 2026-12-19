@@ -1235,6 +1235,7 @@ class ProfitsCombinedQueryEquivalenceTests(AccountingTestBase):
             _compute_found_cash, _compute_found_inventory, _compute_gst_paid,
             _compute_lost_cash, _compute_lost_inventory, _month_bounds,
             _compute_recurring_expenses_paid, _compute_wht_paid,
+            _compute_settlement_writeoffs,
             compute_month_figures_in_one_query,
         )
 
@@ -1246,6 +1247,7 @@ class ProfitsCombinedQueryEquivalenceTests(AccountingTestBase):
         individual = {
             "expenses_paid": _compute_expenses_paid(first_day, last_day),
             "recurring_expenses_paid": _compute_recurring_expenses_paid(first_day, last_day),
+            "settlement_writeoffs": _compute_settlement_writeoffs(first_day, last_day),
             "gst_paid": _compute_gst_paid(first_day, last_day),
             "wht_paid": _compute_wht_paid(first_day, last_day),
             "lost_cash": _compute_lost_cash(first_day, last_day),

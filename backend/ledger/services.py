@@ -511,6 +511,28 @@ def add_customer_advance_entry(
 
 
 @transaction.atomic
+def add_customer_settlement_entry(
+    *, customer, payment, amount: Decimal, date, user,
+) -> CustomerLedgerEntry:
+    """Invoice settled (balance written off) → Credit entry (customer owes us
+    less). A separate entry_type from "payment" so real payments are untouched."""
+    ledger = _get_locked_customer_ledger(customer)
+    entry  = CustomerLedgerEntry.objects.create(
+        ledger      = ledger,
+        entry_type  = CustomerLedgerEntry.EntryType.SETTLEMENT,
+        date        = date,
+        details     = payment.note or "Invoice settlement",
+        reference   = payment.reference_number,
+        credit      = amount,
+        debit       = Decimal("0"),
+        payment     = payment,
+        created_by  = user,
+    )
+    _recalculate_customer_snapshots_from(ledger, _get_year_month(date))
+    return entry
+
+
+@transaction.atomic
 def add_customer_return_entry(
     *, customer, customer_return, amount: Decimal, date, user,
 ) -> CustomerLedgerEntry:

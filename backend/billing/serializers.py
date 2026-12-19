@@ -572,15 +572,24 @@ class PaymentReadSerializer(serializers.ModelSerializer):
     allocations    = serializers.SerializerMethodField()
     bill_number    = serializers.CharField(source="invoice.bill_number", read_only=True)
     customer_name  = serializers.CharField(source="invoice.customer.name", read_only=True)
+    is_settlement  = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
         fields = [
             "id", "invoice", "bill_number", "customer_name", "reference_number", "amount",
             "method", "method_display", "allocations", "payment_date", "note",
-            "created_by", "created_at",
+            "created_by", "created_at", "is_settlement",
         ]
         read_only_fields = fields
+
+    def get_is_settlement(self, obj):
+        # Display hint only (zero queries — the note prefix, no join to
+        # InvoiceSettlement, so no N+1 across the serializers that nest this
+        # one). The real authority is the InvoiceSettlement row, enforced in
+        # services.delete_payment.
+        from .services import SETTLEMENT_NOTE_PREFIX
+        return obj.note.startswith(SETTLEMENT_NOTE_PREFIX)
 
     def get_allocations(self, obj):
         from payment_methods.serializers import PaymentAllocationReadSerializer

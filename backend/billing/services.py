@@ -10,8 +10,8 @@ from rates.selectors import get_price_at_date
 
 from .models import (
     Customer, FIFOLedger, Invoice, InvoiceItem, InvoiceItemShelfAllocation,
-    InvoiceReturnItemShelfAllocation, Payment, RecoveryRecord, RecoveryState,
-    Return, ReturnItem,
+    InvoiceReturnItemShelfAllocation, InvoiceSettlement, Payment, RecoveryRecord,
+    RecoveryState, Return, ReturnItem,
 )
 from .selectors import (
     get_available_purchase_batches,
@@ -35,6 +35,11 @@ RETURN_CREDIT_NOTE_PREFIX = "Auto credit note for Return "
 # identical SupplierPayment convention). Every create/filter site below
 # must use this constant so they can never drift out of sync.
 ADVANCE_PAYMENT_NOTE = "Advance payment on draft invoice creation."
+
+# Note prefix on the system-generated negative Payment that settle_invoice
+# creates. DISPLAY hint only (PaymentReadSerializer.is_settlement) — the real
+# authority is the InvoiceSettlement OneToOne row, never this text.
+SETTLEMENT_NOTE_PREFIX = "Settlement write-off for "
 
 
 # ---------------------------------------------------------------------------
@@ -1499,7 +1504,12 @@ def create_payment(
 
 @transaction.atomic
 def delete_payment(*, payment_id: int, user) -> None:
+    from rest_framework.exceptions import ValidationError
+
     payment = get_payment_by_id(payment_id)
+    # A settlement write-off is permanent — it is never reversible/deletable.
+    if InvoiceSettlement.objects.filter(payment=payment).exists():
+        raise ValidationError({"payment": "A settlement payment cannot be deleted."})
     invoice = payment.invoice
     amount  = payment.amount
     _soft_delete(payment, user)
@@ -1527,6 +1537,74 @@ def delete_payment(*, payment_id: int, user) -> None:
 
     # No-op for credit notes and for payments recorded before/outside a session.
     _remove_recovery_payment(payment)
+
+
+@transaction.atomic
+def settle_invoice(*, invoice_id: int, user) -> Invoice:
+    """
+    Write off whatever is still owed on an invoice and mark it PAID, without
+    any money being received (admin/superuser only — enforced at the view).
+
+    Mirrors accept_return's credit note: a NEGATIVE Payment created directly
+    via .objects.create() (never create_payment()), so no cash-in-hand sync,
+    CashMovement, payment-method allocation, recovery log or credit-score
+    recalculation ever fires — and every amount > 0 cash filter skips it.
+    The InvoiceSettlement row linked to it is what makes it non-deletable and
+    what profits/reports read (indexed by settled_date).
+    """
+    from rest_framework.exceptions import ValidationError
+
+    invoice = Invoice.objects.select_for_update().filter(pk=invoice_id, is_deleted=False).first()
+    if invoice is None:
+        raise ValidationError({"invoice": "Invoice not found."})
+    if invoice.status == Invoice.Status.DRAFT:
+        raise ValidationError({"invoice": "Cannot settle a draft invoice."})
+    if invoice.status == Invoice.Status.RETURNED:
+        raise ValidationError({"invoice": "Cannot settle a fully returned invoice."})
+    if Return.objects.filter(invoice=invoice, status=Return.Status.PENDING).exists():
+        raise ValidationError({"invoice": "Resolve the pending return before settling this invoice."})
+
+    remaining = invoice.credit_outstanding
+    if remaining <= 0:
+        raise ValidationError({"invoice": "This invoice has no remaining balance to settle."})
+
+    today = timezone.localdate()
+    note = (
+        f"{SETTLEMENT_NOTE_PREFIX}{invoice.bill_number} — remaining Rs. {remaining:.2f} "
+        f"marked as paid, no cash received."
+    )
+    payment = Payment.objects.create(
+        invoice=invoice,
+        reference_number=_generate_payment_reference(),
+        amount=-remaining,
+        method=Payment.Method.CASH,  # legacy label only — never counted as cash (amount < 0)
+        payment_date=today,
+        note=note,
+        created_by=user,
+        updated_by=user,
+    )
+    try:
+        # Savepoint: the OneToOne on invoice stops a race/double-click that got
+        # past the lock — surface it as the same clean 400, not a 500.
+        with transaction.atomic():
+            InvoiceSettlement.objects.create(
+                invoice=invoice, payment=payment, amount=remaining,
+                settled_date=today, note=note, created_by=user,
+            )
+    except IntegrityError:
+        raise ValidationError({"invoice": "This invoice has already been settled."})
+
+    _sync_invoice_payment_summary(invoice)
+
+    from cash_flow.services import sync_invoice_settlement
+    sync_invoice_settlement(amount=remaining, user=user)
+
+    from ledger.services import add_customer_settlement_entry
+    add_customer_settlement_entry(
+        customer=invoice.customer, payment=payment, amount=remaining, date=today, user=user,
+    )
+    return invoice
+
 
 
 # ---------------------------------------------------------------------------

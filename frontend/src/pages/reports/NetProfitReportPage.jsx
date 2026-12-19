@@ -41,6 +41,7 @@ const columns = [
     { key: 'net_gross_profit', label: 'Net Gross Profit (PKR)', render: fmt },
     { key: 'expenses_paid', label: 'Expenses (PKR)', render: fmt },
     { key: 'recurring_expenses_paid', label: 'Recurring Exp. (PKR)', render: fmt },
+    { key: 'settlement_writeoffs', label: 'Settlement Write-offs (PKR)', render: fmt },
     { key: 'gst_paid', label: 'GST Paid (PKR)', render: fmt },
     { key: 'wht_paid', label: 'WHT Paid (PKR)', render: fmt },
     { key: 'lost_cash', label: 'Lost Cash (PKR)', render: fmt },

@@ -28,6 +28,7 @@ def _adjust_cashflow(
     total_purchase_returns_cogs_delta  : Decimal = Decimal("0"),
     total_customer_returns_value_delta : Decimal = Decimal("0"),
     total_customer_returns_cogs_delta  : Decimal = Decimal("0"),
+    total_settlement_writeoffs_delta   : Decimal = Decimal("0"),
     total_invoice_revenue_delta        : Decimal = Decimal("0"),
     total_invoice_cogs_delta           : Decimal = Decimal("0"),
     total_gross_profit_delta           : Decimal = Decimal("0"),
@@ -125,6 +126,9 @@ def _adjust_cashflow(
         )
         cf.total_customer_returns_cogs = max(
             Decimal("0"), cf.total_customer_returns_cogs + total_customer_returns_cogs_delta
+        )
+        cf.total_settlement_writeoffs = max(
+            Decimal("0"), cf.total_settlement_writeoffs + total_settlement_writeoffs_delta
         )
         cf.total_invoice_revenue = max(
             Decimal("0"), cf.total_invoice_revenue + total_invoice_revenue_delta
@@ -664,6 +668,22 @@ def sync_invoice_return_accepted(
         customer_outstanding_delta         = -return_amount,
         total_customer_returns_value_delta = +return_amount,
         total_customer_returns_cogs_delta  = +return_cogs,
+        user=user,
+    )
+
+
+def sync_invoice_settlement(*, amount: Decimal, user) -> None:
+    """
+    Called when an invoice is settled (billing.settle_invoice): the remaining
+    balance is written off. Customer owes less -> customer_outstanding
+    decreases; total_settlement_writeoffs is the all-time running total the
+    Settlement report reads when unfiltered. NO cash movement, no CashMovement
+    event, no payment-method allocation — nothing was received. There is no
+    reversal path (settlements are permanent), so this only ever increases.
+    """
+    _adjust_cashflow(
+        customer_outstanding_delta       = -amount,
+        total_settlement_writeoffs_delta = +amount,
         user=user,
     )
 

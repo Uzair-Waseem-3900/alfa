@@ -36,6 +36,7 @@ class Command(BaseCommand):
         cf.total_purchase_returns_cogs  = Decimal("0")
         cf.total_customer_returns_value = Decimal("0")
         cf.total_customer_returns_cogs  = Decimal("0")
+        cf.total_settlement_writeoffs   = Decimal("0")
         cf.total_invoice_revenue      = Decimal("0")
         cf.total_invoice_cogs         = Decimal("0")
         cf.total_gross_profit         = Decimal("0")
@@ -314,6 +315,15 @@ class Command(BaseCommand):
             cf.total_customer_returns_cogs  += cr.total_return_cogs or Decimal("0")
         self.stdout.write(f"  total_customer_returns_value: {cf.total_customer_returns_value}")
         self.stdout.write(f"  total_customer_returns_cogs: {cf.total_customer_returns_cogs}")
+
+        # 9b. Settlement write-offs (no cash — customer_outstanding above is already
+        #     derived from credit_outstanding, which settlement drove to 0)
+        from billing.models import InvoiceSettlement
+        cf.total_settlement_writeoffs = sum(
+            (st.amount for st in InvoiceSettlement.objects.filter(invoice__is_deleted=False)),
+            Decimal("0"),
+        )
+        self.stdout.write(f"  total_settlement_writeoffs: {cf.total_settlement_writeoffs}")
 
         # 10. Invoice revenue/cogs/gross_profit = sum over confirmed, non-data-entry invoices
         #     (mirrors exactly which invoices go through confirm_invoice in the live sync path)

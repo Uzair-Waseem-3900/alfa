@@ -23,6 +23,7 @@ from .views import (
     InvoicePaymentSummaryView,
     InvoicePrintView,
     InvoiceRetrieveUpdateDestroyView,
+    InvoiceSettleView,
     InvoiceSummaryView,
     InvoiceSavedPDFListView,
     RecoveryRecordListView,
@@ -59,6 +60,7 @@ urlpatterns = [
     path("recovery/records/", RecoveryRecordListView.as_view(), name="recovery-records"),
     path("invoices/<int:pk>/", InvoiceRetrieveUpdateDestroyView.as_view(), name="invoice-detail"),
     path("invoices/<int:pk>/confirm/", InvoiceConfirmView.as_view(), name="invoice-confirm"),
+    path("invoices/<int:pk>/settle/", InvoiceSettleView.as_view(), name="invoice-settle"),
     path("invoices/<int:pk>/due-date/", InvoiceDueDateUpdateView.as_view(), name="invoice-due-date-update"),
 
     # Payments (nested under invoice)

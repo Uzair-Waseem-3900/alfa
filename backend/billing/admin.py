@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (
-    Customer, FIFOLedger, Invoice, InvoiceItem,
+    Customer, FIFOLedger, Invoice, InvoiceItem, InvoiceSettlement,
     Payment, RecoveryRecord, RecoveryState, Return, ReturnItem,
 )
 
@@ -126,3 +126,18 @@ class RecoveryStateAdmin(admin.ModelAdmin):
 class RecoveryRecordAdmin(admin.ModelAdmin):
     list_display = ["bill_number", "customer_name", "amount", "created_at"]
     readonly_fields = ["payment", "customer_name", "bill_number", "amount", "created_at"]
+
+@admin.register(InvoiceSettlement)
+class InvoiceSettlementAdmin(admin.ModelAdmin):
+    """Read-only — a settlement is a permanent write-off, never edited or deleted."""
+    list_display = ("invoice", "amount", "settled_date", "created_by", "created_at")
+    list_select_related = ("invoice", "created_by")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

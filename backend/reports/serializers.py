@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from assets.models import AssetValuationEntry
-from billing.models import Invoice, Payment, Return
+from billing.models import Invoice, InvoiceSettlement, Payment, Return
 from cash_flow.models import Expense
 from profits.models import MonthlyProfit
 from purchases.models import LostInventoryItem, PurchaseOrder, PurchaseReturn
@@ -107,6 +107,26 @@ class ExpenseReportItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = Expense
         fields = ["id", "name", "category_name", "amount", "expense_date"]
+        read_only_fields = fields
+
+
+# ---------------------------------------------------------------------------
+# Settlement report — lightweight list item (one row per settled invoice)
+# ---------------------------------------------------------------------------
+
+class SettlementReportItemSerializer(serializers.ModelSerializer):
+    invoice_id    = serializers.IntegerField(source="invoice.id", read_only=True)
+    bill_number   = serializers.CharField(source="invoice.bill_number", read_only=True)
+    customer_name = serializers.CharField(source="invoice.customer.name", read_only=True)
+    grand_total   = serializers.DecimalField(source="invoice.grand_total", max_digits=18, decimal_places=4, read_only=True)
+    settled_by    = serializers.StringRelatedField(source="created_by", read_only=True)
+
+    class Meta:
+        model = InvoiceSettlement
+        fields = [
+            "id", "invoice_id", "bill_number", "customer_name", "grand_total",
+            "amount", "settled_date", "settled_by",
+        ]
         read_only_fields = fields
 
 
@@ -269,7 +289,7 @@ class NetProfitReportItemSerializer(serializers.ModelSerializer):
         model = MonthlyProfit
         fields = [
             "period", "gross_profit", "net_gross_profit",
-            "expenses_paid", "recurring_expenses_paid", "gst_paid", "wht_paid",
+            "expenses_paid", "recurring_expenses_paid", "settlement_writeoffs", "gst_paid", "wht_paid",
             "lost_cash", "found_cash", "lost_inventory", "found_inventory",
             "depreciation", "disposal_gain_loss",
             "net_profit", "total_investor_share_amount", "owner_share_amount",

@@ -6,7 +6,7 @@ from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
 from backend.search import search_q
-from billing.models import Invoice, Payment, Return
+from billing.models import Invoice, InvoiceSettlement, Payment, Return
 from cash_flow.models import CashFlow, Expense
 # Shared index-friendly day-boundary helpers (aware datetimes at local
 # midnight) — same ones billing/ledger/cash_flow use for datetime-column
@@ -204,6 +204,54 @@ def get_expenses_report_stats_all_time() -> dict:
     return {
         "total_expenses": Expense.objects.filter(is_deleted=False).count(),
         "total_expenses_cash": cf.total_expenses_amount,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Settlement report — invoices whose remaining balance was written off
+# ---------------------------------------------------------------------------
+
+def get_settlement_report_queryset(
+    *,
+    date      : str = None,
+    date_from : str = None,
+    date_to   : str = None,
+) -> QuerySet:
+    """
+    One row per invoice settlement (billing.InvoiceSettlement), newest first,
+    filtered by settled_date — a plain DateField, so it's filtered directly
+    (indexed, no __date cast). select_related covers every field the item
+    serializer reads (bill number, customer name, who settled) — a page is a
+    fixed handful of queries regardless of its size.
+    """
+    qs = (
+        InvoiceSettlement.objects.filter(invoice__is_deleted=False)
+        .select_related("invoice__customer", "created_by")
+        .order_by("-settled_date", "-id")
+    )
+    if _clean(date):
+        qs = qs.filter(settled_date=_clean(date))
+    if _clean(date_from):
+        qs = qs.filter(settled_date__gte=_clean(date_from))
+    if _clean(date_to):
+        qs = qs.filter(settled_date__lte=_clean(date_to))
+    return qs
+
+
+def get_settlement_report_stats(queryset: QuerySet) -> dict:
+    """One aggregate over the (date-bounded) filtered rows — the month's grand total when filtered to a month."""
+    return queryset.order_by().aggregate(
+        total_settlements       = Count("id"),
+        total_settlement_amount = Coalesce(Sum("amount"), Decimal("0")),
+    )
+
+
+def get_settlement_report_stats_all_time() -> dict:
+    """No-filter case — reads the pre-synced CashFlow total (O(1)); count mirrors the other reports' all-time count."""
+    cf = CashFlow.get_instance()
+    return {
+        "total_settlements": InvoiceSettlement.objects.filter(invoice__is_deleted=False).count(),
+        "total_settlement_amount": cf.total_settlement_writeoffs,
     }
 
 

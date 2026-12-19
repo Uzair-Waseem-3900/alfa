@@ -233,6 +233,8 @@ class CashFlow(models.Model):
                                         help_text="Total value of accepted returns from customers. Only ever increases.")
     total_customer_returns_cogs  = models.DecimalField(max_digits=20, decimal_places=4, default=0,
                                         help_text="Total COGS reversed via accepted customer returns. Only ever increases.")
+    total_settlement_writeoffs   = models.DecimalField(max_digits=20, decimal_places=4, default=0,
+                                        help_text="All-time total of invoice settlement write-offs (billing.InvoiceSettlement). No cash involved. Only ever increases.")
 
     # ---- Profit / margin ----
     total_invoice_revenue = models.DecimalField(max_digits=20, decimal_places=4, default=0,

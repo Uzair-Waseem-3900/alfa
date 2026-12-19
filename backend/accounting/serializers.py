@@ -97,6 +97,7 @@ class IncomeStatementSerializer(serializers.Serializer):
     net_gross_profit                  = serializers.DecimalField(max_digits=20, decimal_places=4)
     expenses_paid                      = serializers.DecimalField(max_digits=20, decimal_places=4)
     recurring_expenses_paid             = serializers.DecimalField(max_digits=20, decimal_places=4)
+    settlement_writeoffs                 = serializers.DecimalField(max_digits=20, decimal_places=4)
     gst_paid                             = serializers.DecimalField(max_digits=20, decimal_places=4)
     wht_paid                              = serializers.DecimalField(max_digits=20, decimal_places=4)
     lost_cash                              = serializers.DecimalField(max_digits=20, decimal_places=4)

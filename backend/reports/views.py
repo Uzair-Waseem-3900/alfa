@@ -30,6 +30,9 @@ from .selectors import (
     get_invoices_report_stats,
     get_invoices_report_stats_all_time,
     get_lost_inventory_report_queryset,
+    get_settlement_report_queryset,
+    get_settlement_report_stats,
+    get_settlement_report_stats_all_time,
     get_lost_inventory_report_stats,
     get_lost_inventory_report_stats_all_time,
     get_net_profit_report_queryset,
@@ -63,6 +66,7 @@ from .serializers import (
     InvoiceReportItemSerializer,
     LostInventoryReportItemSerializer,
     NetProfitReportItemSerializer,
+    SettlementReportItemSerializer,
     OutputTaxReportItemSerializer,
     PaymentReportItemSerializer,
     ProfitMarginReportItemSerializer,
@@ -226,6 +230,43 @@ class ExpensesReportView(generics.ListAPIView):
             stats = get_expenses_report_stats(queryset)
         else:
             stats = get_expenses_report_stats_all_time()
+
+        page = self.paginate_queryset(queryset)
+        serializer = self.get_serializer(page, many=True)
+        response = self.get_paginated_response(serializer.data)
+        response.data["stats"] = stats
+        return response
+
+
+class SettlementReportView(generics.ListAPIView):
+    """
+    GET /reports/settlements/
+    Every invoice whose remaining balance was written off (settled), newest
+    first, filtered by settlement date. With a date filter the stats are the
+    grand total for that range (use one month for "the month's total"); with
+    none they come from the stored CashFlow total.
+
+    Query params: date | date_from / date_to (YYYY-MM-DD)
+
+    Response (paginated):
+        {"count": int, "total_pages": int, "current_page": int, "page_size": int,
+         "stats": {"total_settlements": int, "total_settlement_amount": decimal},
+         "results": [...]}
+    """
+    permission_classes = [IsAdminOrSuperuser]
+    serializer_class   = SettlementReportItemSerializer
+
+    def get_queryset(self):
+        filters = ReportDateFilterSerializer(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        return get_settlement_report_queryset(**filters.validated_data)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        if _has_date_filter(request):
+            stats = get_settlement_report_stats(queryset)
+        else:
+            stats = get_settlement_report_stats_all_time()
 
         page = self.paginate_queryset(queryset)
         serializer = self.get_serializer(page, many=True)
@@ -955,12 +996,26 @@ class RecurringExpensesReportPrintView(BaseReportPrintView):
     serializer_class  = RecurringExpenseReportItemSerializer
 
 
+class SettlementReportPrintView(BaseReportPrintView):
+    title             = "Settlement Report"
+    columns           = [
+        {"key": "bill_number", "label": "Bill #"}, {"key": "customer_name", "label": "Customer"},
+        {"key": "grand_total", "label": "Invoice Total"}, {"key": "amount", "label": "Written Off"},
+        {"key": "settled_date", "label": "Settled On"}, {"key": "settled_by", "label": "Settled By"},
+    ]
+    queryset_fn       = staticmethod(get_settlement_report_queryset)
+    stats_fn          = staticmethod(get_settlement_report_stats)
+    stats_all_time_fn = staticmethod(get_settlement_report_stats_all_time)
+    serializer_class  = SettlementReportItemSerializer
+
+
 class NetProfitReportPrintView(BaseReportPrintView):
     title             = "Net Profit Report"
     columns           = [
         {"key": "period", "label": "Month"}, {"key": "gross_profit", "label": "Gross Profit"},
         {"key": "net_gross_profit", "label": "Net Gross Profit"}, {"key": "expenses_paid", "label": "Expenses"},
-        {"key": "recurring_expenses_paid", "label": "Recurring Exp."}, {"key": "gst_paid", "label": "GST Paid"},
+        {"key": "recurring_expenses_paid", "label": "Recurring Exp."},
+        {"key": "settlement_writeoffs", "label": "Settlement Write-offs"}, {"key": "gst_paid", "label": "GST Paid"},
         {"key": "wht_paid", "label": "WHT Paid"},
         {"key": "lost_cash", "label": "Lost Cash"}, {"key": "found_cash", "label": "Found Cash"},
         {"key": "lost_inventory", "label": "Lost Inventory"}, {"key": "found_inventory", "label": "Found Inventory"},

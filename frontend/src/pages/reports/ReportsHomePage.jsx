@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import {
     Receipt, Wallet, TrendingDown, PackageX, RotateCcw, Undo2,
     TrendingUp, Tag, Calculator, Repeat, LineChart, Package, CreditCard,
-    ChevronRight, CalendarDays,
+    ChevronRight, CalendarDays, HandCoins,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
@@ -74,6 +74,12 @@ const REPORTS = [
         description: 'Every recurring expense assignment — rent, salaries, utilities — for a selected date range',
         icon: Repeat,
         path: '/reports/recurring-expenses',
+    },
+    {
+        title: 'Settlement Report',
+        description: 'Invoices whose remaining balance was written off (settled), with the grand total for a selected date range',
+        icon: HandCoins,
+        path: '/reports/settlements',
     },
     {
         title: 'Net Profit Report',

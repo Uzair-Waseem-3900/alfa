@@ -365,6 +365,45 @@ class Payment(AuditMixin):
 
 
 # ---------------------------------------------------------------------------
+# Invoice Settlement
+# ---------------------------------------------------------------------------
+
+class InvoiceSettlement(models.Model):
+    """
+    A write-off: the invoice's remaining balance is marked as paid WITHOUT any
+    money being received. Backed by a NEGATIVE Payment (a credit note, like the
+    one accept_return creates), so every cash path — which all filter
+    amount > 0 — ignores it, while _sync_invoice_payment_summary still drops the
+    invoice's credit_outstanding to 0 and marks it PAID.
+
+    Never reversible and never deleted (no soft-delete flag on purpose); the
+    OneToOne links are what make delete_payment refuse to remove the payment,
+    and what let the profits/report code read settlements by indexed date
+    instead of matching a note prefix. The month's total is subtracted from
+    that month's net profit (profits.MonthlyProfit.settlement_writeoffs).
+    """
+    invoice      = models.OneToOneField(Invoice, on_delete=models.PROTECT, related_name="settlement")
+    payment      = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="settlement")
+    amount       = models.DecimalField(max_digits=18, decimal_places=4,
+                        help_text="The balance that was written off (positive number).")
+    settled_date = models.DateField(db_index=True)
+    note         = models.CharField(max_length=255, blank=True, default="")
+    created_by   = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+        related_name="invoice_settlements_created",
+    )
+    created_at   = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Invoice Settlement"
+        verbose_name_plural = "Invoice Settlements"
+        ordering            = ["-settled_date", "-id"]
+
+    def __str__(self):
+        return f"Settlement {self.invoice.bill_number} — {self.amount}"
+
+
+# ---------------------------------------------------------------------------
 # Return
 # ---------------------------------------------------------------------------
 

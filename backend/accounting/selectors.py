@@ -611,6 +611,7 @@ def get_income_statement(*, period: str = None) -> dict:
             "net_gross_profit": mp.net_gross_profit,
             "expenses_paid": mp.expenses_paid,
             "recurring_expenses_paid": mp.recurring_expenses_paid,
+            "settlement_writeoffs": mp.settlement_writeoffs,
             "gst_paid": mp.gst_paid,
             "wht_paid": mp.wht_paid,
             "lost_cash": mp.lost_cash,

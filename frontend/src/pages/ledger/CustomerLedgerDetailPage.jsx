@@ -28,6 +28,7 @@ const CUSTOMER_ENTRY_TYPE_OPTIONS = [
     { value: 'return', label: 'Return' },
     { value: 'advance', label: 'Advance' },
     { value: 'opening_balance', label: 'Opening Balance' },
+    { value: 'settlement', label: 'Settlement' },
 ];
 
 // Debit = customer owes us more (a sale). Credit = customer owes us less

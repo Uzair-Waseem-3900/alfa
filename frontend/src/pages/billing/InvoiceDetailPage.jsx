@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Printer, Save, CreditCard, RotateCcw, CalendarClock, Pencil,
-    CheckCircle2, Trash2, FileText, Package, ExternalLink, Smartphone,
+    CheckCircle2, Trash2, FileText, Package, ExternalLink, Smartphone, HandCoins,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -57,6 +57,11 @@ const CONFIRM_CONFIG = {
         title: 'Delete Saved PDF',
         message: 'Are you sure you want to delete this saved PDF? This cannot be undone.',
         confirmText: 'Delete PDF',
+        variant: 'danger',
+    },
+    settleInvoice: {
+        title: 'Settle Invoice',
+        confirmText: 'Settle Invoice',
         variant: 'danger',
     },
     acceptReturn: {
@@ -405,6 +410,21 @@ const InvoiceDetailPage = () => {
         }
     };
 
+    const handleSettleInvoice = async () => {
+        setActionLoading(true);
+        try {
+            await billingApi.invoices.settle(id);
+            setConfirmAction(null);
+            toast.success('Invoice settled and marked as paid.');
+            await Promise.all([fetchInvoiceCore(), refetchPayments()]);
+        } catch (error) {
+            console.error('Failed to settle invoice:', error);
+            toast.error(extractErrorMessage(error, 'Failed to settle invoice.'));
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
     const handleCreateReturn = async (data) => {
         setFormLoading(true);
         try {
@@ -489,6 +509,7 @@ const InvoiceDetailPage = () => {
             case 'deletePayment': return handleDeletePayment(confirmAction.id);
             case 'deletePDF': return handleDeletePDF(confirmAction.id);
             case 'acceptReturn': return handleAcceptReturn(confirmAction.id);
+            case 'settleInvoice': return handleSettleInvoice();
             default: return undefined;
         }
     };
@@ -503,7 +524,9 @@ const InvoiceDetailPage = () => {
             ? deleteInvoiceMessage
             : confirmAction.type === 'confirmInvoice'
                 ? `Confirm invoice ${invoice?.bill_number}? This finalises pricing, reserves stock, and cannot be undone.`
-                : CONFIRM_CONFIG[confirmAction.type].message,
+                : confirmAction.type === 'settleInvoice'
+                    ? `Settle invoice ${invoice?.bill_number}? The remaining Rs. ${amount(invoice?.credit_outstanding).toFixed(2)} will be written off and the invoice marked as paid. No cash is received or recorded, the amount is subtracted from this month's net profit, and this cannot be undone.`
+                    : CONFIRM_CONFIG[confirmAction.type].message,
     } : {};
 
     if (loading) {
@@ -693,6 +716,11 @@ const InvoiceDetailPage = () => {
                             <Button variant="secondary" icon={CreditCard} onClick={() => { setPaymentApiError(null); setPaymentFieldErrors({}); setShowPaymentForm(true); }}>
                                 Record Payment
                             </Button>
+                            {invoice.payment_status !== 'paid' && !hasPendingReturn && invoice.status !== 'returned' && amount(invoice.credit_outstanding) > 0 && (
+                                <Button variant="secondary" icon={HandCoins} onClick={() => setConfirmAction({ type: 'settleInvoice' })}>
+                                    Settlement
+                                </Button>
+                            )}
                             {!hasPendingReturn && invoice.status !== 'returned' && (
                                 <Button variant="secondary" icon={RotateCcw} onClick={() => setShowReturnForm(true)}>
                                     Create Return

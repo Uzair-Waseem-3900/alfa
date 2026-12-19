@@ -89,6 +89,7 @@ import InventoryValuationReportPage from './pages/reports/InventoryValuationRepo
 import SalesTaxReportPage from './pages/reports/SalesTaxReportPage';
 import RecurringExpensesReportPage from './pages/reports/RecurringExpensesReportPage';
 import NetProfitReportPage from './pages/reports/NetProfitReportPage';
+import SettlementReportPage from './pages/reports/SettlementReportPage';
 import AssetDepreciationReportPage from './pages/reports/AssetDepreciationReportPage';
 import StockMovementReportPage from './pages/reports/StockMovementReportPage';
 import CreditCustomerReportPage from './pages/reports/CreditCustomerReportPage';
@@ -743,6 +744,14 @@ const AppContent = () => {
           <ProtectedRoute>
             <Layout>
               <RecurringExpensesReportPage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+
+        <Route path="/reports/settlements" element={
+          <ProtectedRoute>
+            <Layout>
+              <SettlementReportPage />
             </Layout>
           </ProtectedRoute>
         } />

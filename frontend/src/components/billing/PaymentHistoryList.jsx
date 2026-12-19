@@ -45,6 +45,11 @@ const PaymentHistoryList = ({ payments, onDelete, isAdmin = false }) => {
                                 </span>
                             )}
                         </p>
+                        {payment.is_settlement && (
+                            <span className="inline-block mt-1 text-xs font-medium text-warning-700 bg-warning-50 px-2 py-0.5 rounded-full">
+                                Settlement — no cash received
+                            </span>
+                        )}
                         {payment.note && (
                             <p className="text-xs text-neutral-400 mt-0.5 truncate">{payment.note}</p>
                         )}
@@ -60,7 +65,7 @@ const PaymentHistoryList = ({ payments, onDelete, isAdmin = false }) => {
                                 {payment.created_by || 'System'}
                             </p>
                         </div>
-                        {isAdmin && onDelete && !isReturnPayment(payment) && (
+                        {isAdmin && onDelete && !payment.is_settlement && !isReturnPayment(payment) && (
                             <Button
                                 size="sm"
                                 variant="danger"

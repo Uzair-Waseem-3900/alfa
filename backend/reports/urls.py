@@ -23,6 +23,8 @@ from .views import (
     LostInventoryReportPrintView,
     LostInventoryReportView,
     NetProfitReportPrintView,
+    SettlementReportPrintView,
+    SettlementReportView,
     NetProfitReportView,
     OutputTaxReportPrintView,
     OutputTaxReportView,
@@ -75,6 +77,9 @@ urlpatterns = [
 
     path("recurring-expenses/", RecurringExpensesReportView.as_view(), name="report-recurring-expenses"),
     path("recurring-expenses/print/", RecurringExpensesReportPrintView.as_view(), name="report-recurring-expenses-print"),
+
+    path("settlements/", SettlementReportView.as_view(), name="report-settlements"),
+    path("settlements/print/", SettlementReportPrintView.as_view(), name="report-settlements-print"),
 
     path("net-profit/", NetProfitReportView.as_view(), name="report-net-profit"),
     path("net-profit/print/", NetProfitReportPrintView.as_view(), name="report-net-profit-print"),

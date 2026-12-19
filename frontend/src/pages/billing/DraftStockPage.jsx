@@ -24,10 +24,10 @@ const SummaryTile = ({ label, value, loading }) => (
     </div>
 );
 
-const Figure = ({ label, value, tone = 'text-neutral-900' }) => (
-    <div className="min-w-0">
-        <p className="text-[11px] uppercase tracking-wide text-neutral-400 md:hidden">{label}</p>
-        <p className={`text-base md:text-sm font-semibold ${tone}`}>{value}</p>
+const Figure = ({ label, value, boxClass = 'bg-neutral-50', tone = 'text-neutral-900' }) => (
+    <div className={`rounded-xl p-3 min-w-0 ${boxClass}`}>
+        <p className="text-[11px] uppercase tracking-wide text-neutral-500 leading-tight">{label}</p>
+        <p className={`text-lg font-bold mt-1 ${tone}`}>{value}</p>
     </div>
 );
 
@@ -103,70 +103,64 @@ const DraftStockPage = () => {
                     }
                 />
             ) : (
-                <div className="bg-white rounded-2xl shadow-card overflow-hidden">
-                    <div className="hidden md:grid grid-cols-[minmax(0,3fr)_1fr_1fr_1.2fr_0.8fr_2rem] gap-4 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-neutral-500 bg-neutral-50 border-b border-neutral-100">
-                        <span>Product</span>
-                        <span>In stock</span>
-                        <span>Reserved</span>
-                        <span>Available after drafts</span>
-                        <span>Drafts</span>
-                        <span />
-                    </div>
-
-                    <ul className="divide-y divide-neutral-100">
-                        {rows.map((r) => {
-                            const isOpen = !!expanded[r.product_id];
-                            const over = r.available_after_drafts < 0;
-                            return (
-                                <li key={r.product_id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => toggle(r.product_id)}
-                                        aria-expanded={isOpen}
-                                        className="w-full text-left px-4 py-4 sm:px-5 min-h-[56px] hover:bg-neutral-50 active:bg-neutral-100 transition-colors cursor-pointer md:grid md:grid-cols-[minmax(0,3fr)_1fr_1fr_1.2fr_0.8fr_2rem] md:gap-4 md:items-center"
-                                    >
-                                        <div className="flex items-start justify-between gap-3 min-w-0">
-                                            <div className="min-w-0">
-                                                <p className="font-semibold text-neutral-900 truncate">{r.name}</p>
-                                                <p className="text-xs text-neutral-500">{r.code}</p>
-                                            </div>
-                                            <ChevronDown
-                                                className={`w-5 h-5 text-neutral-400 flex-shrink-0 md:hidden transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                                            />
+                <ul className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start">
+                    {rows.map((r) => {
+                        const isOpen = !!expanded[r.product_id];
+                        const over = r.available_after_drafts < 0;
+                        return (
+                            <li
+                                key={r.product_id}
+                                className="bg-white rounded-2xl shadow-card overflow-hidden min-w-0"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => toggle(r.product_id)}
+                                    aria-expanded={isOpen}
+                                    className="w-full text-left p-4 sm:p-5 hover:bg-neutral-50/60 active:bg-neutral-100 transition-colors cursor-pointer"
+                                >
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p className="font-semibold text-neutral-900 truncate">{r.name}</p>
+                                            <p className="text-xs text-neutral-500">{r.code}</p>
                                         </div>
-
-                                        <div className="mt-3 grid grid-cols-3 gap-3 md:mt-0 md:contents">
-                                            <Figure label="In stock" value={fmtNum(r.in_stock)} />
-                                            <Figure label="Reserved" value={fmtNum(r.reserved)} tone="text-warning-700" />
-                                            <Figure
-                                                label="Available"
-                                                value={fmtNum(r.available_after_drafts)}
-                                                tone={over ? 'text-error-700' : 'text-success-700'}
-                                            />
-                                        </div>
-
-                                        <div className="mt-3 flex items-center gap-2 md:mt-0">
-                                            <Badge variant="draft">
-                                                {r.draft_invoice_count} draft{r.draft_invoice_count !== 1 ? 's' : ''}
-                                            </Badge>
-                                            {over && <Badge variant="error">Over-reserved</Badge>}
-                                        </div>
-
                                         <ChevronDown
-                                            className={`hidden md:block w-5 h-5 text-neutral-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                                            className={`w-5 h-5 text-neutral-400 flex-shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                                         />
-                                    </button>
+                                    </div>
 
-                                    {opened[r.product_id] && (
-                                        <div className={isOpen ? '' : 'hidden'}>
-                                            <DraftStockInvoicesPanel productId={r.product_id} />
-                                        </div>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
+                                    <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
+                                        <Figure label="In stock" value={fmtNum(r.in_stock)} />
+                                        <Figure
+                                            label="Reserved"
+                                            value={fmtNum(r.reserved)}
+                                            boxClass="bg-warning-50"
+                                            tone="text-warning-700"
+                                        />
+                                        <Figure
+                                            label="Available"
+                                            value={fmtNum(r.available_after_drafts)}
+                                            boxClass={over ? 'bg-error-50' : 'bg-success-50'}
+                                            tone={over ? 'text-error-700' : 'text-success-700'}
+                                        />
+                                    </div>
+
+                                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                                        <Badge variant="draft">
+                                            {r.draft_invoice_count} draft{r.draft_invoice_count !== 1 ? 's' : ''}
+                                        </Badge>
+                                        {over && <Badge variant="error">Over-reserved</Badge>}
+                                    </div>
+                                </button>
+
+                                {opened[r.product_id] && (
+                                    <div className={isOpen ? '' : 'hidden'}>
+                                        <DraftStockInvoicesPanel productId={r.product_id} />
+                                    </div>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
 
             {meta.totalPages > 1 && (

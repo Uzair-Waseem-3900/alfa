@@ -146,6 +146,7 @@ const MonthlyProfitsPage = () => {
                                     Rs. {fmt(
                                         (parseFloat(current?.expenses_paid || 0)) +
                                         (parseFloat(current?.recurring_expenses_paid || 0)) +
+                                        (parseFloat(current?.settlement_writeoffs || 0)) +
                                         (parseFloat(current?.gst_paid || 0)) +
                                         (parseFloat(current?.wht_paid || 0)) +
                                         (parseFloat(current?.lost_cash || 0)) -

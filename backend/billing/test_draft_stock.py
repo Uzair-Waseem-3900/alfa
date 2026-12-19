@@ -2,7 +2,9 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import force_authenticate
 
-from purchases.models import Inventory
+from purchases.models import Inventory, Product
+
+from .models import Invoice, InvoiceItem
 
 from .selectors import get_reserved_quantities_for_products
 from .services import create_invoice, delete_invoice
@@ -131,3 +133,46 @@ class DraftStockTests(BillingTestBase):
         self.assertLessEqual(list_few, 3)
         self.assertLessEqual(self._count(DraftStockSummaryView), 1)
         self.assertLessEqual(self._count(DraftStockInvoicesView, product_id=self.p1.id), 3)
+
+    # -- edge cases -------------------------------------------------------
+    def test_product_without_inventory_row_shows_zero_stock(self):
+        self.draft([(self.p1, 2)])
+        Inventory.objects.filter(product=self.p1).delete()
+        row = self.rows()[self.p1.id]
+        self.assertEqual((row["in_stock"], row["reserved"], row["available_after_drafts"]), (0, 2, -2))
+
+    def test_soft_deleted_product_is_hidden_everywhere(self):
+        self.draft([(self.p1, 2), (self.p2, 1)])
+        Product.objects.filter(pk=self.p1.pk).update(is_deleted=True)
+        self.assertEqual(set(self.rows()), {self.p2.id})
+        self.assertEqual(self.get(DraftStockSummaryView, self.admin).data["products_count"], 1)
+        self.assertEqual(
+            self.get(DraftStockInvoicesView, self.admin, product_id=self.p1.id).status_code, 404,
+        )
+
+    def test_pagination_past_one_page_keeps_query_count_flat(self):
+        # Direct row creation (not services) so 27 products stay fast; the
+        # selector only reads Invoice/InvoiceItem/Inventory.
+        invoice = Invoice.objects.create(
+            bill_number="TEST-DS-0001", customer=self.customer,
+            status=Invoice.Status.DRAFT, created_by=self.admin,
+        )
+        for i in range(27):
+            product = Product.objects.create(name=f"Bulk {i:02d}", code=f"B{i:02d}", category=self.category)
+            Inventory.objects.create(product=product, quantity=10)
+            InvoiceItem.objects.create(invoice=invoice, product=product, quantity=1)
+
+        page1 = self.get(DraftStockListView, self.admin, {"page": 1})
+        page2 = self.get(DraftStockListView, self.admin, {"page": 2})
+        self.assertEqual(page1.data["count"], 27)
+        self.assertEqual(page1.data["total_pages"], 2)
+        self.assertEqual(len(page1.data["results"]), 25)
+        self.assertEqual(len(page2.data["results"]), 2)
+
+        with CaptureQueriesContext(connection) as ctx:
+            self.get(DraftStockListView, self.admin, {"page": 1})
+        self.assertLessEqual(len(ctx), 3)
+        with CaptureQueriesContext(connection) as ctx:
+            self.get(DraftStockListView, self.admin, {"page": 2})
+        self.assertLessEqual(len(ctx), 3)
+

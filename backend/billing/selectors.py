@@ -391,9 +391,11 @@ def get_draft_items_for_product(product_id: int) -> QuerySet:
     down). Only bill number / quantity / date are exposed — no customer or
     money fields. 404s if the product is missing or deleted.
     """
-    from purchases.selectors import get_product_by_id
+    from purchases.models import Product
 
-    get_product_by_id(product_id)
+    # Existence check only (404 contract unchanged) — .only("id") skips the
+    # wide category/audit-user joins get_product_by_id would pull in.
+    get_object_or_404(Product.objects.only("id"), pk=product_id, is_deleted=False)
     return (
         _draft_items_qs()
         .filter(product_id=product_id)

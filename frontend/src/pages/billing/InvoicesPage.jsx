@@ -235,6 +235,8 @@ const InvoicesPage = () => {
                     <InvoiceFilterBar
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
+                        showSalesManFilters
+                        showSalesMan={isAdmin}
                     />
                 )}
 

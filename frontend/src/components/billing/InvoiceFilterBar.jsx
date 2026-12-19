@@ -5,8 +5,12 @@ import { SlidersHorizontal, ChevronDown, ChevronUp, RotateCcw, Filter } from 'lu
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
+import { useSalesManFilterOptions } from '../../hooks/useSalesManFilterOptions';
 
-const InvoiceFilterBar = ({ onApply, onReset, filters, className = '' }) => {
+// Sales Man / Link Name selects are opt-in (`showSalesManFilters`) — only the
+// main Invoices page uses them; the other pages sharing this bar (the sales-man
+// invoices page is already scoped to one sales man) are unchanged.
+const InvoiceFilterBar = ({ onApply, onReset, filters, showSalesManFilters = false, showSalesMan = true, className = '' }) => {
     const [isExpanded, setIsExpanded] = useState(false);
     const [filterValues, setFilterValues] = useState({
         customer_name: '',
@@ -19,10 +23,21 @@ const InvoiceFilterBar = ({ onApply, onReset, filters, className = '' }) => {
         date_to: '',
         min_amount: '',
         max_amount: '',
+        sales_man_id: '',
+        sales_man_link_name_id: '',
     });
+
+    const { salesMen, linkNames, linkNamesLoading } = useSalesManFilterOptions(showSalesMan, filterValues.sales_man_id, showSalesManFilters);
 
     const handleChange = (name, value) => {
         setFilterValues(prev => ({ ...prev, [name]: value }));
+    };
+
+    // The selected link name may not belong to the newly selected sales man
+    // (or may need to widen back to "all") — reset it rather than keep a
+    // mismatched value applied.
+    const handleSalesManChange = (value) => {
+        setFilterValues(prev => ({ ...prev, sales_man_id: value, sales_man_link_name_id: '' }));
     };
 
     const handleApply = () => {
@@ -145,6 +160,25 @@ const InvoiceFilterBar = ({ onApply, onReset, filters, className = '' }) => {
                             onChange={(e) => handleChange('max_amount', e.target.value)}
                             placeholder="Max amount"
                         />
+                        {showSalesManFilters && showSalesMan && (
+                            <Select
+                                label="Sales Man"
+                                value={filterValues.sales_man_id}
+                                onChange={(e) => handleSalesManChange(e.target.value)}
+                                options={salesMen.map((sm) => ({ value: sm.id, label: `${sm.name} (${sm.code})` }))}
+                                placeholder="All Sales Men"
+                            />
+                        )}
+                        {showSalesManFilters && (
+                            <Select
+                                label="Sales Man Link Name"
+                                value={filterValues.sales_man_link_name_id}
+                                onChange={(e) => handleChange('sales_man_link_name_id', e.target.value)}
+                                options={linkNames.map((ln) => ({ value: ln.id, label: ln.name }))}
+                                placeholder={linkNamesLoading ? 'Loading...' : 'All Link Names'}
+                                disabled={linkNamesLoading}
+                            />
+                        )}
                     </div>
 
                     <div className="flex gap-3 pt-2">
@@ -166,6 +200,8 @@ InvoiceFilterBar.propTypes = {
     onApply: PropTypes.func.isRequired,
     onReset: PropTypes.func.isRequired,
     filters: PropTypes.object,
+    showSalesManFilters: PropTypes.bool,
+    showSalesMan: PropTypes.bool,
     className: PropTypes.string,
 };
 

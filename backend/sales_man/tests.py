@@ -386,3 +386,90 @@ class BackfillCommandSuffixHyphenTests(TestCase):
         customer.refresh_from_db()
         self.assertEqual(customer.code, "ALFA-OS-786155")
         self.assertEqual(customer.code_suffix, "786155")
+
+
+class InvoiceListSalesManFilterTests(TestCase):
+    """sales_man_id / sales_man_link_name_id on the billing invoice list tabs
+    and their summary (Invoices page filter bar)."""
+
+    def setUp(self):
+        from datetime import date, timedelta
+        self.admin = make_admin()
+        self.sm1 = create_sales_man(name="sm_one", code="SM1", user=self.admin)
+        self.sm2 = create_sales_man(name="sm_two", code="SM2", user=self.admin)
+        self.l1a = create_link_name(sales_man_id=self.sm1.id, name="AAA", user=self.admin)
+        self.l1b = create_link_name(sales_man_id=self.sm1.id, name="BBB", user=self.admin)
+        self.l2 = create_link_name(sales_man_id=self.sm2.id, name="CCC", user=self.admin)
+        self.invoices = {}
+        past = date.today() - timedelta(days=10)
+        for key, link, status in [
+            ("a", self.l1a, Invoice.Status.CONFIRMED),
+            ("b", self.l1b, Invoice.Status.CONFIRMED),
+            ("c", self.l2, Invoice.Status.CONFIRMED),
+            ("d", self.l1a, Invoice.Status.DRAFT),
+        ]:
+            cust = create_customer(
+                name=f"Cust {key}", sales_man_link_name_id=link.id, code_suffix=key,
+                address="addr", user=self.admin,
+            )
+            self.invoices[key] = Invoice.objects.create(
+                bill_number=f"BILL-F-{key}", customer=cust, status=status,
+                grand_total=Decimal("100"), credit_outstanding=Decimal("100"),
+                remaining_amount=Decimal("100"), payment_due_date=past,
+            )
+
+    def _get(self, view, params):
+        request = APIRequestFactory().get("/x/", params)
+        force_authenticate(request, user=self.admin)
+        return view.as_view()(request)
+
+    def _ids(self, view, params):
+        resp = self._get(view, params)
+        self.assertEqual(resp.status_code, 200)
+        return {r["bill_number"] for r in resp.data["results"]}
+
+    def test_all_tab_filters(self):
+        from billing.views import InvoiceListCreateView as V
+        self.assertEqual(self._ids(V, {"sales_man_id": self.sm1.id}), {"BILL-F-a", "BILL-F-b", "BILL-F-d"})
+        self.assertEqual(self._ids(V, {"sales_man_link_name_id": self.l1b.id}), {"BILL-F-b"})
+        self.assertEqual(
+            self._ids(V, {"sales_man_id": self.sm1.id, "sales_man_link_name_id": self.l1a.id}),
+            {"BILL-F-a", "BILL-F-d"},
+        )
+        # AND: link name belonging to another sales man -> empty
+        self.assertEqual(self._ids(V, {"sales_man_id": self.sm1.id, "sales_man_link_name_id": self.l2.id}), set())
+        # No params -> unchanged
+        self.assertEqual(len(self._ids(V, {})), 4)
+
+    def test_drafts_confirmed_due_outstanding_tabs(self):
+        from billing.views import (
+            AllOutstandingInvoicesView, ConfirmedInvoiceListView,
+            DraftInvoiceListView, DueInvoiceListView,
+        )
+        p = {"sales_man_id": self.sm1.id}
+        self.assertEqual(self._ids(DraftInvoiceListView, p), {"BILL-F-d"})
+        self.assertEqual(self._ids(ConfirmedInvoiceListView, p), {"BILL-F-a", "BILL-F-b"})
+        self.assertEqual(self._ids(DueInvoiceListView, p), {"BILL-F-a", "BILL-F-b"})
+        self.assertEqual(self._ids(AllOutstandingInvoicesView, p), {"BILL-F-a", "BILL-F-b"})
+        pl = {"sales_man_link_name_id": self.l2.id}
+        self.assertEqual(self._ids(AllOutstandingInvoicesView, pl), {"BILL-F-c"})
+        self.assertEqual(self._ids(DueInvoiceListView, pl), {"BILL-F-c"})
+
+    def test_summary_matches_list(self):
+        from billing.views import InvoiceSummaryView
+        for scope in ("all", "drafts", "confirmed", "outstanding", "due"):
+            for params in ({"sales_man_id": self.sm1.id}, {"sales_man_link_name_id": self.l1a.id}):
+                resp = self._get(InvoiceSummaryView, {**params, "scope": scope})
+                self.assertEqual(resp.status_code, 200)
+        resp = self._get(InvoiceSummaryView, {"scope": "all", "sales_man_id": self.sm1.id})
+        self.assertEqual(resp.data["count"], 3)
+        resp = self._get(InvoiceSummaryView, {"scope": "outstanding", "sales_man_link_name_id": self.l1a.id})
+        self.assertEqual(resp.data["count"], 1)
+
+    def test_query_count_fixed(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from billing.views import InvoiceListCreateView as V
+        with CaptureQueriesContext(connection) as ctx:
+            self._get(V, {"sales_man_id": self.sm1.id, "sales_man_link_name_id": self.l1a.id})
+        self.assertLessEqual(len(ctx), 8, [q["sql"][:80] for q in ctx])

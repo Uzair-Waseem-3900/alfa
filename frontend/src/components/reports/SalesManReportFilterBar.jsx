@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import PropTypes from 'prop-types';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
-import { salesManApi } from '../../services/salesManApi';
+import { useSalesManFilterOptions } from '../../hooks/useSalesManFilterOptions';
 
 // Drop-in replacement for the plain <FilterBar> on the 4 reports that
 // support sales-man scoping (Invoices, Cash Collected, Customer Returns,
@@ -28,37 +28,7 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan 
     const [salesManId, setSalesManId] = useState('');
     const [linkNameId, setLinkNameId] = useState('');
 
-    const [salesMen, setSalesMen] = useState([]);
-    const [linkNames, setLinkNames] = useState([]);
-    const [linkNamesLoading, setLinkNamesLoading] = useState(false);
-
-    useEffect(() => {
-        // The sales-man list endpoint is admin-only — callers for non-admins
-        // pass showSalesMan={false}, so don't even request it.
-        if (!showSalesMan) return;
-        // Bounded dataset (number of sales men employed) — one page is enough.
-        salesManApi.salesMen.getAll({ page_size: 500 }).then((data) => {
-            setSalesMen(Array.isArray(data) ? data : data?.results || []);
-        }).catch(() => setSalesMen([]));
-    }, [showSalesMan]);
-
-    const fetchLinkNames = useCallback(async (forSalesManId) => {
-        setLinkNamesLoading(true);
-        try {
-            const data = forSalesManId
-                ? await salesManApi.linkNames.getAll(forSalesManId)
-                : await salesManApi.linkNames.getAllOptions();
-            setLinkNames(Array.isArray(data) ? data : data?.results || []);
-        } catch {
-            setLinkNames([]);
-        } finally {
-            setLinkNamesLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        fetchLinkNames(salesManId || null);
-    }, [salesManId, fetchLinkNames]);
+    const { salesMen, linkNames, linkNamesLoading } = useSalesManFilterOptions(showSalesMan, salesManId);
 
     const handleDateChange = (name, value) => {
         setDateValues((prev) => ({ ...prev, [name]: value }));

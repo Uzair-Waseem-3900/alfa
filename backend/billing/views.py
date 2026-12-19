@@ -167,6 +167,8 @@ class InvoiceListCreateView(generics.ListCreateAPIView):
             payment_status = p.get("payment_status"),
             min_amount     = p.get("min_amount"),
             max_amount     = p.get("max_amount"),
+            sales_man_id   = p.get("sales_man_id"),
+            sales_man_link_name_id = p.get("sales_man_link_name_id"),
         )
 
     def create(self, request, *args, **kwargs):
@@ -235,6 +237,8 @@ class DraftInvoiceListView(generics.ListAPIView):
             payment_status = p.get("payment_status"),
             min_amount     = p.get("min_amount"),
             max_amount     = p.get("max_amount"),
+            sales_man_id   = p.get("sales_man_id"),
+            sales_man_link_name_id = p.get("sales_man_link_name_id"),
         )
 
 
@@ -266,6 +270,8 @@ class DueInvoiceListView(generics.ListAPIView):
             payment_status = p.get("payment_status"),
             min_amount     = p.get("min_amount"),
             max_amount     = p.get("max_amount"),
+            sales_man_id   = p.get("sales_man_id"),
+            sales_man_link_name_id = p.get("sales_man_link_name_id"),
         )
 
 
@@ -744,6 +750,8 @@ class ConfirmedInvoiceListView(generics.ListAPIView):
             payment_status = p.get("payment_status"),
             min_amount     = p.get("min_amount"),
             max_amount     = p.get("max_amount"),
+            sales_man_id   = p.get("sales_man_id"),
+            sales_man_link_name_id = p.get("sales_man_link_name_id"),
         )
 
 
@@ -899,6 +907,8 @@ class AllOutstandingInvoicesView(generics.ListAPIView):
             date_to         = p.get("date_to"),
             min_outstanding = p.get("min_outstanding"),
             max_outstanding = p.get("max_outstanding"),
+            sales_man_id    = p.get("sales_man_id"),
+            sales_man_link_name_id = p.get("sales_man_link_name_id"),
         )
 
 

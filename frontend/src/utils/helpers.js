@@ -15,6 +15,13 @@ export const toLocalDateString = (d) => {
     return `${year}-${month}-${day}`;
 };
 
+// Display a stored YYYY-MM-DD date without the UTC shift new Date("YYYY-MM-DD") causes.
+export const formatLocalDate = (value) => {
+    if (!value) return '';
+    const [y, m, d] = String(value).slice(0, 10).split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString();
+};
+
 export const todayLocalDate = () => toLocalDateString(new Date());
 
 // Same local-date fix as todayLocalDate, for "N days from today" defaults

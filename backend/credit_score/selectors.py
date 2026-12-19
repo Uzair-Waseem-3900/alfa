@@ -55,7 +55,9 @@ def get_customer_score_inputs(customer_id) -> dict:
         customer_id=customer_id, is_deleted=False,
     ).exclude(status="draft").aggregate(
         confirmed_count=Count("id"),
-        paid_count=Count("id", filter=Q(payment_status="paid")),
+        # A settled (written-off) invoice is neutral: it is not "paid" — the
+        # customer never paid it — so it must not raise the completion rate.
+        paid_count=Count("id", filter=Q(payment_status="paid", settlement__isnull=True)),
         advance_count=Count("id", filter=Q(payment_type="advance")),
         total_volume=Sum("grand_total"),
         overdue_outstanding=Sum(

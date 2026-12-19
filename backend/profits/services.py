@@ -125,6 +125,7 @@ def compute_month_figures_in_one_query(first_day, last_day, period: str) -> dict
                 "amount"),
             _settlements=scalar(
                 InvoiceSettlement.objects.filter(
+                    invoice__is_deleted=False,
                     settled_date__gte=first_day, settled_date__lte=last_day),
                 "amount"),
             _gst=scalar(
@@ -229,6 +230,7 @@ def _compute_settlement_writeoffs(first_day, last_day) -> Decimal:
     from billing.models import InvoiceSettlement
 
     total = InvoiceSettlement.objects.filter(
+        invoice__is_deleted=False,
         settled_date__gte=first_day, settled_date__lte=last_day,
     ).aggregate(total=Sum("amount"))["total"]
     return total or Decimal("0")

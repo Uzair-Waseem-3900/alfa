@@ -589,7 +589,7 @@ class PaymentReadSerializer(serializers.ModelSerializer):
         # one). The real authority is the InvoiceSettlement row, enforced in
         # services.delete_payment.
         from .services import SETTLEMENT_NOTE_PREFIX
-        return obj.note.startswith(SETTLEMENT_NOTE_PREFIX)
+        return obj.amount < 0 and obj.note.startswith(SETTLEMENT_NOTE_PREFIX)
 
     def get_allocations(self, obj):
         from payment_methods.serializers import PaymentAllocationReadSerializer

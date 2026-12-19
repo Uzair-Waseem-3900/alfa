@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Wallet, Trash2 } from 'lucide-react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
-import { isReturnPayment } from '../../utils/helpers';
+import { isReturnPayment, formatLocalDate } from '../../utils/helpers';
 
 
 const PaymentHistoryList = ({ payments, onDelete, isAdmin = false }) => {
@@ -41,7 +41,7 @@ const PaymentHistoryList = ({ payments, onDelete, isAdmin = false }) => {
                                 : (payment.method_display || payment.method)}
                             {payment.payment_date && (
                                 <span className="ml-2">
-                                    • {new Date(payment.payment_date).toLocaleDateString()}
+                                    • {formatLocalDate(payment.payment_date)}
                                 </span>
                             )}
                         </p>

@@ -144,6 +144,40 @@ class SettleInvoiceTests(SettlementBase):
         self.assertEqual(InvoiceSettlement.objects.filter(invoice=inv).count(), 1)
 
 
+class SettlementFollowUpTests(SettlementBase):
+    def test_return_on_settled_invoice_is_rejected(self):
+        from billing.services import create_return
+
+        inv = self.invoice("500")
+        self.settle(inv)
+        from rest_framework.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            create_return(invoice_id=inv.pk, items=[{"invoice_item_id": 1, "quantity": 1}], user=self.admin)
+
+    def test_settled_invoice_is_not_counted_as_paid_for_credit_score(self):
+        from credit_score.selectors import get_customer_score_inputs
+
+        paid = self.invoice("500", "500")
+        paid.payment_status = "paid"
+        paid.save(update_fields=["payment_status"])
+        written_off = self.invoice("300")
+        self.settle(written_off)
+        inputs = get_customer_score_inputs(self.customer.pk)
+        self.assertEqual(inputs["confirmed_invoice_count"], 2)
+        self.assertEqual(inputs["paid_invoice_count"], 1)
+
+    def test_badge_requires_negative_amount(self):
+        from billing.serializers import PaymentReadSerializer
+        from billing.services import SETTLEMENT_NOTE_PREFIX
+
+        inv = self.invoice("500")
+        fake = Payment.objects.create(
+            invoice=inv, reference_number="PAY-T-0099", amount=Decimal("10"), method="cash",
+            payment_date=timezone.localdate(), note=SETTLEMENT_NOTE_PREFIX + "x",
+        )
+        self.assertFalse(PaymentReadSerializer(fake).data["is_settlement"])
+
+
 class SettlementProfitTests(SettlementBase):
     def test_current_month_net_profit_deducts_settlements_but_not_gross(self):
         from profits.selectors import get_current_month_net_profit_only

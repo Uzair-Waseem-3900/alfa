@@ -1448,7 +1448,10 @@ def create_payment(
     if invoice.status == Invoice.Status.DRAFT:
         raise ValidationError({"invoice": "Cannot record payment on a draft invoice."})
 
-    # Prevent overpayment — compare against current credit_outstanding
+    # Prevent overpayment — compare against current credit_outstanding. The
+    # row lock serializes this with settle_invoice/accept_return on the same
+    # invoice, so a settlement can never write off a stale remaining balance.
+    list(Invoice.objects.select_for_update().filter(pk=invoice.pk).values_list("pk", flat=True))
     invoice.refresh_from_db(fields=["credit_outstanding"])
     if amount > invoice.credit_outstanding:
         raise ValidationError({
@@ -1603,6 +1606,15 @@ def settle_invoice(*, invoice_id: int, user) -> Invoice:
     add_customer_settlement_entry(
         customer=invoice.customer, payment=payment, amount=remaining, date=today, user=user,
     )
+
+    # The overdue balance just disappeared — refresh the score. (A settled
+    # invoice is deliberately NOT counted as "paid" there; see
+    # credit_score.selectors.get_customer_score_inputs.)
+    from credit_score.services import recalculate_credit_score
+    recalculate_credit_score(
+        customer_id=invoice.customer_id, user=user,
+        trigger="invoice_settled", reference=invoice.bill_number,
+    )
     return invoice
 
 
@@ -1709,6 +1721,10 @@ def create_return(*, invoice_id: int, items: list[dict], note: str = "", user) -
     invoice = get_invoice_by_id(invoice_id)
     if invoice.status not in (Invoice.Status.CONFIRMED, Invoice.Status.PARTIAL):
         raise ValidationError({"invoice": "Only confirmed invoices can have returns."})
+    # A settled invoice's remaining balance was already written off; a later
+    # return would reduce profit and customer_outstanding a second time.
+    if InvoiceSettlement.objects.filter(invoice=invoice).exists():
+        raise ValidationError({"invoice": "This invoice has been settled and can no longer have returns."})
 
     if not items:
         raise ValidationError({"items": "At least one item is required for a return."})
@@ -1853,6 +1869,10 @@ def accept_return(*, return_id: int, user) -> Return:
     return_record = get_return_by_id(return_id)
     if return_record.status != Return.Status.PENDING:
         raise ValidationError({"status": "Only pending returns can be accepted."})
+
+    # Same invoice row lock settle_invoice/create_payment take — serializes
+    # the credit-note write below with a concurrent settlement.
+    list(Invoice.objects.select_for_update().filter(pk=return_record.invoice_id).values_list("pk", flat=True))
 
     # Sorted by product_id (mirrors confirm_invoice) so two concurrent
     # accepts touching overlapping shelves always lock in the same order.

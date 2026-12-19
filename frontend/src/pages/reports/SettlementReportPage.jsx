@@ -7,6 +7,7 @@ import { reportsApi } from '../../services/reportsApi';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
 import { printReport } from '../../utils/print';
 import { extractErrorMessage } from '../../utils/errorMessage';
+import { formatLocalDate } from '../../utils/helpers';
 import Card from '../../components/ui/Card';
 import Table from '../../components/ui/Table';
 import Button from '../../components/ui/Button';
@@ -37,7 +38,7 @@ const columns = [
         label: 'Written Off (PKR)',
         render: (v) => <span className="font-semibold text-error-600">{fmt(v)}</span>,
     },
-    { key: 'settled_date', label: 'Settled On', render: (v) => (v ? new Date(v).toLocaleDateString() : '') },
+    { key: 'settled_date', label: 'Settled On', render: formatLocalDate },
     { key: 'settled_by', label: 'Settled By', render: (v) => v || 'System' },
 ];
 

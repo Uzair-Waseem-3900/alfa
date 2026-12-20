@@ -13,7 +13,7 @@ const FOCUS_REFRESH_MIN_AGE_MS = 15000;
 // Summary headers for one day. Also owns a `refreshToken` counter that the
 // paginated list sections watch, so one refresh (auto or manual) re-fetches
 // headers and lists together and they never disagree on screen.
-export const useDailySummary = (date, autoRefresh) => {
+export const useDailySummary = (date, autoRefresh, salesManId = '', linkNameId = '') => {
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -28,7 +28,11 @@ export const useDailySummary = (date, autoRefresh) => {
         lastFetchAt.current = Date.now();
         if (!silent) setLoading(true);
         try {
-            const response = await reportsApi.dailySummary.get({ date });
+            const response = await reportsApi.dailySummary.get({
+                date,
+                ...(salesManId ? { sales_man_id: salesManId } : {}),
+                ...(linkNameId ? { sales_man_link_name_id: linkNameId } : {}),
+            });
             if (id !== requestId.current) return;
             setData(response);
             setError(null);
@@ -40,9 +44,9 @@ export const useDailySummary = (date, autoRefresh) => {
         } finally {
             if (id === requestId.current) setLoading(false);
         }
-    }, [date]);
+    }, [date, salesManId, linkNameId]);
 
-    // New date: drop the old figures and load fresh.
+    // New date or filter: drop the old figures and load fresh.
     useEffect(() => {
         setData(null);
         load(false);

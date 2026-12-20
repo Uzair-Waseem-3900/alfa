@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Printer, Receipt, Wallet, Undo2, CircleCheck,
+    CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Printer, Receipt, Wallet, Undo2, CircleCheck, Filter,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -20,6 +20,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import SummaryTile from '../../components/reports/SummaryTile';
 import DailySummarySection from '../../components/reports/DailySummarySection';
 import DailySummaryStock from '../../components/reports/DailySummaryStock';
+import DailySummaryFilters from '../../components/reports/DailySummaryFilters';
 import { rs, toNumber } from '../../components/reports/dailySummaryFormat';
 
 const WHEN_BADGE = {
@@ -72,9 +73,21 @@ const DailySummaryReportPage = () => {
     const today = todayLocalDate();
     const [date, setDate] = useState(today);
     const [printing, setPrinting] = useState(false);
+    // Applied the moment a value is picked (no Apply button). '' = All.
+    const [salesManId, setSalesManId] = useState('');
+    const [linkNameId, setLinkNameId] = useState('');
 
     const isToday = date === today;
-    const { data, error, initialLoading, refreshToken, lastUpdated, refresh } = useDailySummary(date, isToday);
+    const { data, error, initialLoading, refreshToken, lastUpdated, refresh } = useDailySummary(
+        date, isToday, salesManId, linkNameId,
+    );
+
+    // The exact filters sent to every list and to Print — only ones actually applied.
+    const filters = {
+        ...(salesManId ? { sales_man_id: salesManId } : {}),
+        ...(linkNameId ? { sales_man_link_name_id: linkNameId } : {}),
+    };
+    const filterKey = JSON.stringify(filters);
 
     // Real first day comes from the API (settings.DAILY_SUMMARY_START_DATE).
     const START_DATE = data?.start_date;
@@ -88,7 +101,7 @@ const DailySummaryReportPage = () => {
     const handlePrint = async () => {
         setPrinting(true);
         try {
-            await printReport('/reports/daily-summary/print/', { date });
+            await printReport('/reports/daily-summary/print/', { date, ...filters });
         } catch (err) {
             toast.error(extractErrorMessage(err, 'Failed to print report'));
         } finally {
@@ -120,57 +133,81 @@ const DailySummaryReportPage = () => {
                 <p className="text-neutral-500 mt-1">Everything about the day on one screen: sales, cash collected and returns</p>
             </div>
 
-            {/* Date bar */}
-            <Card hover={false} className="p-4">
-                <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                        variant="secondary" icon={ChevronLeft} aria-label="Previous day"
-                        disabled={!prevDate}
-                        onClick={() => prevDate && setDate(prevDate)}
-                    />
-                    <input
-                        type="date"
-                        value={date}
-                        min={START_DATE}
-                        max={today}
-                        onChange={(e) => handleDateChange(e.target.value)}
-                        aria-label="Select day"
-                        className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    />
-                    <Button
-                        variant="secondary" icon={ChevronRight} aria-label="Next day"
-                        disabled={!nextDate}
-                        onClick={() => nextDate && setDate(nextDate)}
-                    />
-                    {!isToday && (
-                        <Button variant="secondary" onClick={() => setDate(today)}>Today</Button>
-                    )}
-
-                    {data && (
-                        isToday ? (
-                            <span className="inline-flex items-center gap-2 text-sm font-medium text-success-700 bg-success-50 border border-success-200 rounded-full px-3 py-1">
-                                <span className="relative flex h-2 w-2">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success-500 opacity-60" />
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-success-500" />
-                                </span>
-                                LIVE
+            {/* Date bar: ONE row on desktop — day navigation, filters, status, actions (wraps only on small screens) */}
+            <Card hover={false} className={`p-3 ${isToday && lastUpdated ? 'pb-7' : ''}`}>
+                <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+                    <div className="flex flex-shrink-0 items-center gap-1.5">
+                        <Button
+                            size="sm" variant="secondary" icon={ChevronLeft} aria-label="Previous day" className="h-10"
+                            disabled={!prevDate}
+                            onClick={() => prevDate && setDate(prevDate)}
+                        />
+                        <input
+                            type="date"
+                            value={date}
+                            min={START_DATE}
+                            max={today}
+                            onChange={(e) => handleDateChange(e.target.value)}
+                            aria-label="Select day"
+                            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:border-primary-500"
+                        />
+                        <Button
+                            size="sm" variant="secondary" icon={ChevronRight} aria-label="Next day" className="h-10"
+                            disabled={!nextDate}
+                            onClick={() => nextDate && setDate(nextDate)}
+                        />
+                        {!isToday && (
+                            <Button size="sm" variant="secondary" className="h-10" onClick={() => setDate(today)}>Today</Button>
+                        )}
+                        {data && (
+                            <span
+                                title={data.is_filtered && !isToday
+                                    ? 'Filtered closed days are computed live from the data, not read from the frozen daily row.'
+                                    : undefined}
+                                className={`inline-flex h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold ${
+                                    isToday
+                                        ? 'border-success-200 bg-success-50 text-success-700'
+                                        : data.is_filtered
+                                            ? 'border-info-200 bg-info-50 text-info-700'
+                                            : 'border-neutral-200 bg-neutral-100 text-neutral-600'
+                                }`}
+                            >
+                                {isToday ? (
+                                    <span className="relative flex h-2 w-2">
+                                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success-500 opacity-60" />
+                                        <span className="relative inline-flex h-2 w-2 rounded-full bg-success-500" />
+                                    </span>
+                                ) : data.is_filtered ? (
+                                    <Filter className="h-3.5 w-3.5" />
+                                ) : (
+                                    <CircleCheck className="h-3.5 w-3.5" />
+                                )}
+                                {isToday ? (data.is_filtered ? 'LIVE · Filtered' : 'LIVE')
+                                    : data.is_filtered ? 'Filtered · live'
+                                        : data.is_frozen ? 'Closed' : 'Closed (not stored)'}
                             </span>
-                        ) : (
-                            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 bg-neutral-100 border border-neutral-200 rounded-full px-3 py-1">
-                                <CircleCheck className="w-4 h-4" />
-                                {data.is_frozen ? 'Closed' : 'Closed (not yet stored)'}
-                            </span>
-                        )
-                    )}
+                        )}
+                    </div>
 
-                    <div className="ml-auto flex items-center gap-3">
+                    <div className="relative ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+                        <DailySummaryFilters
+                            salesManId={salesManId}
+                            linkNameId={linkNameId}
+                            onChange={({ salesManId: sm, linkNameId: ln }) => {
+                                setSalesManId(sm);
+                                setLinkNameId(ln);
+                            }}
+                        />
+
+                        <div className="flex items-center gap-2">
+                            <Button size="sm" variant="secondary" icon={RefreshCw} className="h-10" onClick={refresh}>Refresh</Button>
+                            <Button size="sm" variant="secondary" icon={Printer} className="h-10" onClick={handlePrint} loading={printing}>Print</Button>
+                        </div>
                         {isToday && lastUpdated && (
-                            <span className="hidden sm:inline text-xs text-neutral-500">
+                            <span className="absolute right-0 top-full mt-1.5 whitespace-nowrap text-[11px] leading-none text-neutral-500">
                                 Updated {lastUpdated.toLocaleTimeString()} · refreshes every minute
                             </span>
                         )}
-                        <Button variant="secondary" icon={RefreshCw} onClick={refresh}>Refresh</Button>
-                        <Button variant="secondary" icon={Printer} onClick={handlePrint} loading={printing}>Print</Button>
                     </div>
                 </div>
             </Card>
@@ -185,9 +222,11 @@ const DailySummaryReportPage = () => {
                 <Card hover={false}>
                     <EmptyState
                         title={isToday ? 'No work done yet today' : 'No work done on this day'}
-                        description={isToday
-                            ? 'New invoices, payments and returns will appear here automatically.'
-                            : 'No invoices, payments or returns were recorded on this day.'}
+                        description={data.is_filtered
+                            ? 'No invoices, payments or returns match the selected sales man / link name on this day.'
+                            : isToday
+                                ? 'New invoices, payments and returns will appear here automatically.'
+                                : 'No invoices, payments or returns were recorded on this day.'}
                     />
                 </Card>
             ) : data && (
@@ -263,23 +302,23 @@ const DailySummaryReportPage = () => {
                         </div>
                     </section>
 
-                    <DailySummaryStock data={data} date={date} refreshToken={refreshToken} />
+                    <DailySummaryStock data={data} date={date} filters={filters} refreshToken={refreshToken} />
 
                     {/* Detail lists — each paginated, remounted per date */}
                     <DailySummarySection
-                        key={`inv-${date}`} date={date} title="Invoices" icon={Receipt}
+                        key={`inv-${date}-${filterKey}`} date={date} filters={filters} title="Invoices" icon={Receipt}
                         fetchFn={reportsApi.dailySummary.invoices} columns={invoiceColumns}
                         emptyText="No invoices on this day" refreshToken={refreshToken}
                         onRowClick={(row) => navigate(`/billing/invoices/${row.id}`)}
                     />
                     <DailySummarySection
-                        key={`pay-${date}`} date={date} title="Payments Received" icon={Wallet}
+                        key={`pay-${date}-${filterKey}`} date={date} filters={filters} title="Payments Received" icon={Wallet}
                         fetchFn={reportsApi.dailySummary.payments} columns={paymentColumns}
                         emptyText="No payments on this day" refreshToken={refreshToken}
                         onRowClick={(row) => navigate(`/billing/payments/${row.id}`)}
                     />
                     <DailySummarySection
-                        key={`ret-${date}`} date={date} title="Customer Returns" icon={Undo2}
+                        key={`ret-${date}-${filterKey}`} date={date} filters={filters} title="Customer Returns" icon={Undo2}
                         fetchFn={reportsApi.dailySummary.returns} columns={returnColumns}
                         emptyText="No returns on this day" refreshToken={refreshToken}
                         onRowClick={(row) => navigate(`/billing/returns/${row.id}`)}

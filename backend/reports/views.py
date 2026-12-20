@@ -1137,6 +1137,12 @@ def _daily_summary_date(request):
     return filters.get_date()
 
 
+def _daily_summary_scope(request) -> dict:
+    """{sales_man_id, sales_man_link_name_id} — only the ones actually supplied,
+    validated by the same serializer the Invoices / Cash Collected reports use."""
+    return {k: v for k, v in _get_sales_man_filters(request).items() if v}
+
+
 class DailySummaryView(generics.RetrieveAPIView):
     """
     GET /reports/daily-summary/?date=YYYY-MM-DD   (default: today)
@@ -1152,13 +1158,14 @@ class DailySummaryView(generics.RetrieveAPIView):
 
     def get_object(self):
         day = _daily_summary_date(self.request)  # validate first: a bad date must not trigger writes
+        scope = _daily_summary_scope(self.request)
         try:
             catch_up_daily_summaries()
         except Exception:
             # A failed freeze must not take the report down — get_daily_summary
             # computes any unstored day live, so the figures are still correct.
             logger.exception("Daily summary catch-up failed")
-        return get_daily_summary(day)
+        return get_daily_summary(day, **scope)
 
 
 class DailySummaryInvoicesView(generics.ListAPIView):
@@ -1167,7 +1174,7 @@ class DailySummaryInvoicesView(generics.ListAPIView):
     serializer_class   = DailySummaryInvoiceItemSerializer
 
     def get_queryset(self):
-        return get_daily_summary_invoices_queryset(_daily_summary_date(self.request))
+        return get_daily_summary_invoices_queryset(_daily_summary_date(self.request), **_daily_summary_scope(self.request))
 
 
 class DailySummaryPaymentsView(generics.ListAPIView):
@@ -1176,7 +1183,9 @@ class DailySummaryPaymentsView(generics.ListAPIView):
     serializer_class   = DailySummaryPaymentItemSerializer
 
     def get_queryset(self):
-        return get_cash_collected_report_queryset(date=_daily_summary_date(self.request).isoformat())
+        return get_cash_collected_report_queryset(
+            date=_daily_summary_date(self.request).isoformat(), **_daily_summary_scope(self.request),
+        )
 
 
 class DailySummaryReturnsView(generics.ListAPIView):
@@ -1185,7 +1194,9 @@ class DailySummaryReturnsView(generics.ListAPIView):
     serializer_class   = CustomerReturnReportItemSerializer
 
     def get_queryset(self):
-        return get_customer_returns_report_queryset(date=_daily_summary_date(self.request).isoformat())
+        return get_customer_returns_report_queryset(
+            date=_daily_summary_date(self.request).isoformat(), **_daily_summary_scope(self.request),
+        )
 
 
 class DailySummaryStockView(generics.ListAPIView):
@@ -1200,7 +1211,7 @@ class DailySummaryStockView(generics.ListAPIView):
 
     def get_queryset(self):
         # A queryset (closed day) or a list (live day) — the global paginator takes both.
-        return get_daily_summary_stock_rows(_daily_summary_date(self.request))
+        return get_daily_summary_stock_rows(_daily_summary_date(self.request), **_daily_summary_scope(self.request))
 
 
 class DailySummaryPrintView(APIView):
@@ -1220,29 +1231,30 @@ class DailySummaryPrintView(APIView):
 
     def get(self, request):
         day = _daily_summary_date(request)
-        data = get_daily_summary(day)
+        scope = _daily_summary_scope(request)
+        data = get_daily_summary(day, **scope)
         iso = day.isoformat()
 
         rows = []
-        for r in DailySummaryInvoiceItemSerializer(get_daily_summary_invoices_queryset(day), many=True).data:
+        for r in DailySummaryInvoiceItemSerializer(get_daily_summary_invoices_queryset(day, **scope), many=True).data:
             rows.append({
                 "type": "Invoice", "reference": r["bill_number"], "bill": r["bill_number"],
                 "customer": r["customer_name"], "amount": r["grand_total"], "detail": r["payment_status"],
             })
-        for r in DailySummaryPaymentItemSerializer(get_cash_collected_report_queryset(date=iso), many=True).data:
+        for r in DailySummaryPaymentItemSerializer(get_cash_collected_report_queryset(date=iso, **scope), many=True).data:
             rows.append({
                 "type": "Payment", "reference": r["reference_number"], "bill": r["invoice_bill_number"],
                 "customer": r["customer_name"], "amount": r["amount"],
                 "detail": ("Advance - " if r["is_advance"] else "") + (r["method_display"] or ""),
             })
-        for r in CustomerReturnReportItemSerializer(get_customer_returns_report_queryset(date=iso), many=True).data:
+        for r in CustomerReturnReportItemSerializer(get_customer_returns_report_queryset(date=iso, **scope), many=True).data:
             rows.append({
                 "type": "Return", "reference": r["reference_number"], "bill": r["bill_number"],
                 "customer": r["customer_name"], "amount": r["total_return_amount"], "detail": "",
             })
 
         # Live/unstored days already carry the product list — don't compute it twice.
-        stock_rows = data["stock_products"] if "stock_products" in data else get_daily_summary_stock_rows(day)
+        stock_rows = data["stock_products"] if "stock_products" in data else get_daily_summary_stock_rows(day, **scope)
         for p in DailySummaryStockItemSerializer(stock_rows, many=True).data:
             rows.append({
                 "type": "Stock", "reference": p["product_code"], "bill": "",
@@ -1273,9 +1285,15 @@ class DailySummaryPrintView(APIView):
             {"label": "Returned Value - Previous Invoices", "value": data["stock_returned_prev_value"]},
         ] + [{"label": f"Via {m['name']}", "value": m["amount"]} for m in data["payment_methods"]]
 
+        # Only filters actually applied are described (and applied above) in the PDF.
+        applied = _describe_filters(
+            {"sales_man_id": scope.get("sales_man_id"), "sales_man_link_name_id": scope.get("sales_man_link_name_id")},
+            supports_sales_man_filter=True,
+        )
+        description = f"Date: {iso}" + ("" if applied.startswith("All records") else f" — {applied}")
         pdf_bytes, filename = generate_report_pdf_bytes(
             title="Daily Summary Report",
-            filter_description=f"Date: {iso}" + ("" if data["has_activity"] else " — no work done on this day"),
+            filter_description=description + ("" if data["has_activity"] else " — no work done on this day"),
             columns=self.COLUMNS, rows=rows, stats=stats,
         )
         response = HttpResponse(pdf_bytes, content_type="application/pdf")

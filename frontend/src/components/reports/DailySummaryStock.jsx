@@ -78,7 +78,7 @@ ProductBar.propTypes = {
 // Stock block of the Daily Summary page: headline tiles, the top products as
 // bars (from the summary response — no extra request), and a paginated
 // all-products table that only loads when opened.
-const DailySummaryStock = ({ data, date, refreshToken }) => {
+const DailySummaryStock = ({ data, date, filters, refreshToken }) => {
     const [showAll, setShowAll] = useState(false);
     const top = data.top_products || [];
     const max = top.reduce((m, p) => Math.max(m, toNumber(p.units_out)), 0);
@@ -143,7 +143,7 @@ const DailySummaryStock = ({ data, date, refreshToken }) => {
 
                     {showAll && (
                         <DailySummarySection
-                            key={`stock-${date}`} date={date} title="All Products" icon={Boxes}
+                            key={`stock-${date}-${JSON.stringify(filters)}`} date={date} filters={filters} title="All Products" icon={Boxes}
                             fetchFn={reportsApi.dailySummary.stock} columns={stockColumns}
                             emptyText="No stock moved on this day" refreshToken={refreshToken}
                         />
@@ -154,9 +154,12 @@ const DailySummaryStock = ({ data, date, refreshToken }) => {
     );
 };
 
+DailySummaryStock.defaultProps = { filters: {} };
+
 DailySummaryStock.propTypes = {
     data: PropTypes.object.isRequired,
     date: PropTypes.string.isRequired,
+    filters: PropTypes.object,
     refreshToken: PropTypes.number.isRequired,
 };
 

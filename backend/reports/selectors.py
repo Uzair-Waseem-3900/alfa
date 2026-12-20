@@ -1163,7 +1163,7 @@ def _stock_row(product_id, name, code) -> dict:
     }
 
 
-def compute_range_stock(start: datetime.date, end: datetime.date) -> dict:
+def compute_range_stock(start: datetime.date, end: datetime.date, **scope) -> dict:
     """
     {day: {"totals": {stock_*...}, "products": [row, ...]}} for EVERY local day
     in [start, end], from live data, in a fixed 2 grouped queries however many
@@ -1223,7 +1223,7 @@ def compute_range_stock(start: datetime.date, end: datetime.date) -> dict:
     )
     value_expr = ExpressionWrapper(F("line_gross") * discount_factor, output_field=wide)
 
-    invoices = get_invoices_report_queryset(date_from=start_iso, date_to=end_iso).order_by().values("pk")
+    invoices = get_invoices_report_queryset(date_from=start_iso, date_to=end_iso, **scope).order_by().values("pk")
     lines = (
         InvoiceItem.objects.filter(invoice__in=invoices)
         .annotate(day=TruncDate("invoice__confirmed_at"))
@@ -1235,7 +1235,7 @@ def compute_range_stock(start: datetime.date, end: datetime.date) -> dict:
         row["units_out"] = r["units"]
         row["value_out"] = _money(r["value"]).quantize(_MONEY_4DP)
 
-    returns = get_customer_returns_report_queryset(date_from=start_iso, date_to=end_iso).order_by().values("pk")
+    returns = get_customer_returns_report_queryset(date_from=start_iso, date_to=end_iso, **scope).order_by().values("pk")
     same_day = Q(inv_day=F("day"))
     items = (
         ReturnItem.objects.filter(return_record__in=returns)
@@ -1285,7 +1285,7 @@ def _zero_figures(day: datetime.date) -> dict:
     }
 
 
-def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
+def compute_range_figures(start: datetime.date, end: datetime.date, **scope) -> dict:
     """
     {day: figures} for EVERY local calendar day in [start, end], from live
     data, in a fixed 6 grouped queries however many days the range spans
@@ -1319,7 +1319,7 @@ def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
 
     # --- invoices (confirmed_at) -------------------------------------------
     invoices = (
-        get_invoices_report_queryset(date_from=start_iso, date_to=end_iso)
+        get_invoices_report_queryset(date_from=start_iso, date_to=end_iso, **scope)
         .order_by().annotate(day=TruncDate("confirmed_at")).values("day")
         .annotate(n=Count("id"), total=Sum("grand_total"))
     )
@@ -1328,7 +1328,7 @@ def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
         f["total_invoices"], f["total_invoices_amount"] = row["n"], _money(row["total"])
 
     # --- payments (payment_date) -------------------------------------------
-    payments_qs = get_cash_collected_report_queryset(date_from=start_iso, date_to=end_iso).order_by()
+    payments_qs = get_cash_collected_report_queryset(date_from=start_iso, date_to=end_iso, **scope).order_by()
     is_advance = Q(note=ADVANCE_PAYMENT_NOTE)
     payments = (
         payments_qs.annotate(invoice_day=TruncDate("invoice__confirmed_at"))
@@ -1354,7 +1354,7 @@ def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
 
     # --- returns (accepted_at) ---------------------------------------------
     returns = (
-        get_customer_returns_report_queryset(date_from=start_iso, date_to=end_iso)
+        get_customer_returns_report_queryset(date_from=start_iso, date_to=end_iso, **scope)
         .order_by().annotate(day=TruncDate("accepted_at")).values("day")
         .annotate(n=Count("id"), total=Sum("total_return_amount"))
     )
@@ -1382,16 +1382,23 @@ def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
             )
 
     # --- stock out / back (2 more grouped queries) ---------------------------
-    for d, stock in compute_range_stock(start, end).items():
+    for d, stock in compute_range_stock(start, end, **scope).items():
         out[d].update(stock["totals"])
         out[d]["stock_products"] = stock["products"]
 
     return out
 
 
-def compute_day_figures(day: datetime.date) -> dict:
-    """One day's live figures — see compute_range_figures. 4 queries."""
-    return compute_range_figures(day, day)[day]
+def _is_scoped(scope: dict) -> bool:
+    """True when a sales_man_id / sales_man_link_name_id filter is actually set."""
+    return any(_clean(v) for v in scope.values())
+
+
+def compute_day_figures(day: datetime.date, **scope) -> dict:
+    """One day's live figures — see compute_range_figures. 6 queries. `scope`
+    (sales_man_id / sales_man_link_name_id) narrows every figure to those
+    customers, with the same rule as the Invoices / Cash Collected reports."""
+    return compute_range_figures(day, day, **scope)[day]
 
 
 def get_last_frozen_daily_summary_date():
@@ -1412,7 +1419,7 @@ _STOCK_ROW_FIELDS = (
 )
 
 
-def get_daily_summary_stock_rows(day: datetime.date):
+def get_daily_summary_stock_rows(day: datetime.date, **scope):
     """
     The day's per-product stock rows, ordered (-units_out, product_id).
     Frozen day -> a queryset over the stored DailySummaryProduct rows (indexed,
@@ -1420,6 +1427,8 @@ def get_daily_summary_stock_rows(day: datetime.date):
     live (O(distinct products that one day), paginated in Python). Both shapes
     expose the same attribute/key names, so one serializer serves both.
     """
+    if _is_scoped(scope):  # stored rows are business-wide — a filtered view is always live
+        return compute_range_stock(day, day, **scope)[day]["products"]
     if day < timezone.localdate():
         summary_id = DailySummary.objects.filter(date=day).values_list("pk", flat=True).first()
         if summary_id is not None:
@@ -1427,7 +1436,7 @@ def get_daily_summary_stock_rows(day: datetime.date):
     return compute_range_stock(day, day)[day]["products"]
 
 
-def get_daily_summary(day: datetime.date) -> dict:
+def get_daily_summary(day: datetime.date, **scope) -> dict:
     """
     Figures for `day` plus navigation/status metadata.
 
@@ -1436,11 +1445,15 @@ def get_daily_summary(day: datetime.date) -> dict:
     Past day with no row yet   -> computed live (correct figures, just not yet
                                   frozen — e.g. a gap longer than one
                                   catch-up call's day cap).
+    A sales man / link name filter (`scope`) always computes live: the stored
+    rows are for the whole business and carry no per-salesman split, so a
+    filtered closed day is not frozen (is_frozen False, is_filtered True).
     Caller validates START_DATE <= day <= today.
     """
     today = timezone.localdate()
+    scoped = _is_scoped(scope)
     row = None
-    if day < today:
+    if day < today and not scoped:
         row = DailySummary.objects.filter(date=day).first()
 
     if row is not None:
@@ -1451,11 +1464,12 @@ def get_daily_summary(day: datetime.date) -> dict:
             .order_by("-units_out", "product_id").values(*_STOCK_ROW_FIELDS)[:TOP_PRODUCTS_LIMIT]
         )
     else:
-        figures = compute_day_figures(day)
+        figures = compute_day_figures(day, **scope)
         figures["top_products"] = figures["stock_products"][:TOP_PRODUCTS_LIMIT]
     figures["stock_net_units_out_today"] = figures["stock_units_out"] - figures["stock_returned_today_units"]
 
     figures["is_live"] = day == today
+    figures["is_filtered"] = scoped
     figures["is_frozen"] = row is not None
     figures["net_outstanding_today_invoices"] = (
         figures["total_invoices_amount"] - figures["cash_on_today_invoices"]
@@ -1471,7 +1485,7 @@ def get_daily_summary(day: datetime.date) -> dict:
     return figures
 
 
-def get_daily_summary_invoices_queryset(day: datetime.date) -> QuerySet:
+def get_daily_summary_invoices_queryset(day: datetime.date, **scope) -> QuerySet:
     """
     The day's invoices (same set as the headers) with their payment state AS OF
     THE END OF THAT DAY, for the Daily Summary list only — so a bill that was
@@ -1495,7 +1509,7 @@ def get_daily_summary_invoices_queryset(day: datetime.date) -> QuerySet:
     money = DecimalField(max_digits=20, decimal_places=4)
     zero = Value(_ZERO, output_field=money)
     return (
-        get_invoices_report_queryset(date=day.isoformat())
+        get_invoices_report_queryset(date=day.isoformat(), **scope)
         .annotate(
             cash_as_of=Coalesce(
                 Subquery(payments.filter(amount__gt=0).annotate(s=Sum("amount")).values("s")[:1], output_field=money), zero),

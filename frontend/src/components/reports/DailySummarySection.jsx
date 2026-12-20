@@ -7,14 +7,15 @@ import Badge from '../ui/Badge';
 import Pagination from '../ui/Pagination';
 import InlineAlert from '../ui/InlineAlert';
 
-// One paginated list under the Daily Summary headers. The parent keys this
-// component by date, so changing the date remounts it back on page 1.
+// One paginated list under the Daily Summary headers. `filters` ({sales_man_id,
+// sales_man_link_name_id}) is sent with every request. The parent keys this
+// component by date and filters, so changing the date remounts it back on page 1.
 // `refreshToken` bumps whenever the summary refreshes (auto or manual) so the
 // list re-fetches in step with the headers.
-const DailySummarySection = ({ title, icon: Icon, date, fetchFn, columns, emptyText, refreshToken, onRowClick }) => {
+const DailySummarySection = ({ title, icon: Icon, date, filters, fetchFn, columns, emptyText, refreshToken, onRowClick }) => {
     const {
         data, meta, setPage, error, refetch, initialLoading,
-    } = usePaginatedList((params) => fetchFn({ ...params, date }), {}, 25, [date]);
+    } = usePaginatedList((params) => fetchFn({ ...params, ...filters, date }), {}, 25, [date, JSON.stringify(filters)]);
 
     const firstRender = useRef(true);
     useEffect(() => {
@@ -70,10 +71,13 @@ const DailySummarySection = ({ title, icon: Icon, date, fetchFn, columns, emptyT
     );
 };
 
+DailySummarySection.defaultProps = { filters: {} };
+
 DailySummarySection.propTypes = {
     title: PropTypes.string.isRequired,
     icon: PropTypes.elementType.isRequired,
     date: PropTypes.string.isRequired,
+    filters: PropTypes.object,
     fetchFn: PropTypes.func.isRequired,
     columns: PropTypes.array.isRequired,
     emptyText: PropTypes.string.isRequired,

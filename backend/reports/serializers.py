@@ -387,6 +387,7 @@ class DailySummarySerializer(serializers.Serializer):
     next_date                      = serializers.DateField(allow_null=True)
     is_live                        = serializers.BooleanField()
     is_frozen                      = serializers.BooleanField()
+    is_filtered                    = serializers.BooleanField()
     has_activity                   = serializers.BooleanField()
     total_invoices                 = serializers.IntegerField()
     total_invoices_amount          = serializers.DecimalField(max_digits=20, decimal_places=4)

@@ -12,6 +12,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 from billing.models import Customer, Invoice, InvoiceItem, Payment, Return, ReturnItem
 from billing.services import ADVANCE_PAYMENT_NOTE
 from payment_methods.models import PaymentAllocation, PaymentMethod
+from sales_man.services import create_link_name, create_sales_man
 from purchases.models import Category, Product
 from users.models import User
 
@@ -66,9 +67,9 @@ class DailySummaryBase(TestCase):
         return f"{prefix}-{self._n:04d}"
 
     def invoice(self, confirmed_day, total="1000", *, status=Invoice.Status.CONFIRMED,
-                data_entry=False, hour=12, minute=0, confirmed=True):
+                data_entry=False, hour=12, minute=0, confirmed=True, customer=None):
         return Invoice.objects.create(
-            bill_number=self._ref("BILL"), customer=self.customer, status=status,
+            bill_number=self._ref("BILL"), customer=customer or self.customer, status=status,
             grand_total=Decimal(total), is_data_entry=data_entry,
             confirmed_at=at(confirmed_day, hour, minute) if confirmed else None,
         )
@@ -553,8 +554,8 @@ class InvoiceStatusAsOfDayTests(DailySummaryBase):
             self.assertEqual(self.get(DailySummaryPrintView, {"date": "2026-12-21"}).status_code, 200)
 
 
-class StockTests(DailySummaryBase):
-    """Stock out / back per product, per day — headers, stored rows, endpoint."""
+class StockHelpers(DailySummaryBase):
+    """Product / invoice-line / return-item builders shared by the stock and filter tests."""
 
     def setUp(self):
         super().setUp()
@@ -580,6 +581,10 @@ class StockTests(DailySummaryBase):
 
     def rows(self, f):
         return {r["product_name"]: r for r in f["stock_products"]}
+
+
+class StockTests(StockHelpers):
+    """Stock out / back per product, per day — headers, stored rows, endpoint."""
 
     # --- the user's own example ------------------------------------------------
     def test_units_are_summed_per_product_across_invoices(self):
@@ -815,3 +820,157 @@ class StockTests(DailySummaryBase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Content-Type"], "application/pdf")
 
+
+
+class SalesManScopeTests(StockHelpers):
+    """?sales_man_id / ?sales_man_link_name_id on the Daily Summary (live today AND closed days)."""
+
+    def setUp(self):
+        super().setUp()
+        self.sm1 = create_sales_man(name="sale_man_1", code="SM1", user=self.admin)
+        self.sm2 = create_sales_man(name="sale_man_2", code="SM2", user=self.admin)
+        self.link_fsd = create_link_name(sales_man_id=self.sm1.id, name="FSD", user=self.admin)
+        self.link_loh = create_link_name(sales_man_id=self.sm1.id, name="LOH", user=self.admin)
+        self.link_os = create_link_name(sales_man_id=self.sm2.id, name="OS", user=self.admin)
+        self.c_fsd = self.cust("FSD Cust", "C-FSD", self.link_fsd, self.sm1)
+        self.c_loh = self.cust("LOH Cust", "C-LOH", self.link_loh, self.sm1)
+        self.c_os = self.cust("OS Cust", "C-OS", self.link_os, self.sm2)
+        self.x = self.product("X")
+
+    def cust(self, name, code, link, sm):
+        return Customer.objects.create(name=name, code=code, address="x", sales_man_link_name=link, sales_man=sm)
+
+    def build_day(self, day):
+        """One invoice (10 x X, 1000), a 400 payment and a 2-unit return per customer."""
+        out = {}
+        for key, cust in (("fsd", self.c_fsd), ("loh", self.c_loh), ("os", self.c_os)):
+            inv = self.invoice(day, "1000", customer=cust)
+            ln = self.line(inv, self.x, 10)
+            self.payment(inv, day, "400", splits=[(self.cash, "100"), (self.jazz, "300")] if key == "os" else None)
+            self.back(inv, day, [(ln, 2, "200")])
+            out[key] = inv
+        return out
+
+    def figures(self, day, **scope):
+        return compute_day_figures(day, **scope)
+
+    def test_figures_follow_sales_man_and_link_name(self):
+        self.build_day(D21)
+        everyone = self.figures(D21)
+        sm1 = self.figures(D21, sales_man_id=self.sm1.id)
+        fsd = self.figures(D21, sales_man_id=self.sm1.id, sales_man_link_name_id=self.link_fsd.id)
+        self.assertEqual((everyone["total_invoices"], sm1["total_invoices"], fsd["total_invoices"]), (3, 2, 1))
+        self.assertEqual((sm1["total_cash_collected"], fsd["total_cash_collected"]), (Decimal("800"), Decimal("400")))
+        self.assertEqual((sm1["total_returns"], sm1["total_returns_amount"]), (2, Decimal("400")))
+        self.assertEqual((sm1["stock_units_out"], fsd["stock_units_out"]), (20, 10))
+        self.assertEqual((sm1["stock_returned_today_units"], fsd["stock_returned_today_units"]), (4, 2))
+        # the 3 sales men's figures add up to the whole business
+        total = sum(self.figures(D21, sales_man_id=sm.id)["total_cash_collected"] for sm in (self.sm1, self.sm2))
+        self.assertEqual(total, everyone["total_cash_collected"])
+
+    def test_payment_method_split_is_scoped(self):
+        self.build_day(D21)
+        self.assertEqual(self.figures(D21, sales_man_id=self.sm1.id)["payment_methods"][0]["name"], "Cash")
+        got = {m["name"]: Decimal(m["amount"]) for m in self.figures(D21, sales_man_id=self.sm2.id)["payment_methods"]}
+        self.assertEqual(got, {"Cash": Decimal("100"), "JazzCash": Decimal("300")})
+
+    def test_a_link_name_that_belongs_to_another_sales_man_is_empty_not_an_error(self):
+        self.build_day(D21)
+        f = self.figures(D21, sales_man_id=self.sm1.id, sales_man_link_name_id=self.link_os.id)
+        self.assertEqual((f["total_invoices"], f["total_cash_collected"], f["stock_units_out"]), (0, 0, 0))
+
+    def test_ties_to_the_existing_invoices_and_cash_collected_reports(self):
+        from .views import CashCollectedReportView, InvoicesReportView
+        self.build_day(D21)
+        scope = {"sales_man_id": self.sm1.id, "date": "2026-12-21"}
+        inv = self.get(InvoicesReportView, scope).data["stats"]
+        cash = self.get(CashCollectedReportView, scope).data["stats"]
+        f = self.figures(D21, sales_man_id=self.sm1.id)
+        self.assertEqual(f["total_invoices"], inv["total_invoices"])
+        self.assertEqual(f["total_invoices_amount"], inv["total_invoices_cash"])
+        self.assertEqual((f["total_payments"], f["total_cash_collected"]), (cash["total_payments"], cash["total_cash_collected"]))
+
+    def test_filtered_closed_day_is_computed_live_and_the_frozen_row_is_untouched(self):
+        self.build_day(D21)
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            before = DailySummary.objects.get(date=D21).total_invoices
+            whole = get_daily_summary(D21)
+            mine = get_daily_summary(D21, sales_man_id=self.sm1.id)
+            after_filtered_read = DailySummary.objects.get(date=D21).total_invoices
+        self.assertEqual((whole["is_frozen"], whole["is_filtered"], whole["total_invoices"]), (True, False, 3))
+        self.assertEqual((mine["is_frozen"], mine["is_filtered"], mine["is_live"], mine["total_invoices"]), (False, True, False, 2))
+        self.assertEqual(before, after_filtered_read)
+        self.assertEqual(DailySummary.objects.count(), 3)  # no per-filter rows were written
+
+    def test_filter_works_on_the_live_day(self):
+        self.build_day(D23)
+        with fake_today(D23):
+            mine = get_daily_summary(D23, sales_man_id=self.sm2.id)
+        self.assertEqual((mine["is_live"], mine["is_filtered"], mine["total_invoices"]), (True, True, 1))
+        self.assertEqual(mine["top_products"][0]["units_out"], 10)
+
+    def test_every_endpoint_applies_the_filter(self):
+        from .views import DailySummaryInvoicesView as Inv, DailySummaryReturnsView as Ret
+        self.build_day(D21)
+        params = {"date": "2026-12-21", "sales_man_id": self.sm1.id}
+        with fake_today(D23):
+            summary = self.get(DailySummaryView, params).data
+            counts = [self.get(v, params).data["count"] for v in (Inv, DailySummaryPaymentsView, Ret)]
+            stock = self.get(DailySummaryStockView, params).data
+        self.assertEqual(counts, [2, 2, 2])
+        self.assertEqual((summary["total_invoices"], summary["is_filtered"]), (2, True))
+        self.assertEqual((stock["count"], stock["results"][0]["units_out"]), (1, 20))
+
+    def test_invoice_list_status_as_of_still_works_when_filtered(self):
+        inv = self.invoice(D21, "1000", customer=self.c_fsd)
+        self.payment(inv, D22, "1000")
+        with fake_today(D23):
+            r = self.get(DailySummaryInvoicesView, {"date": "2026-12-21", "sales_man_id": self.sm1.id})
+        self.assertEqual(r.data["results"][0]["payment_status"], "unpaid")
+
+    def test_invalid_ids_are_400_and_non_admins_403(self):
+        plain = User.objects.create_user(email="f@example.com", password="Us3r-secret!", first_name="F", last_name="U")
+        with fake_today(D23):
+            for view in (DailySummaryView, DailySummaryInvoicesView, DailySummaryPaymentsView, DailySummaryStockView):
+                self.assertEqual(self.get(view, {"sales_man_id": "abc"}).status_code, 400, view.__name__)
+                self.assertEqual(self.get(view, {"sales_man_id": self.sm1.id}, user=plain).status_code, 403)
+
+    def test_empty_filter_values_mean_no_filter(self):
+        self.build_day(D21)
+        with fake_today(D23):
+            r = self.get(DailySummaryView, {"date": "2026-12-21", "sales_man_id": "", "sales_man_link_name_id": ""})
+        self.assertEqual((r.status_code, r.data["is_filtered"], r.data["total_invoices"]), (200, False, 3))
+
+    def test_filtered_query_counts_are_fixed(self):
+        for _ in range(3):
+            self.build_day(D21)
+        params = {"date": "2026-12-21", "sales_man_id": self.sm1.id}
+        with fake_today(D23):
+            self.get(DailySummaryView, params)  # freeze the day once
+            for view, limit in ((DailySummaryView, 9), (DailySummaryStockView, 3),
+                                (DailySummaryInvoicesView, 4), (DailySummaryPaymentsView, 4)):
+                with CaptureQueriesContext(connection) as ctx:
+                    self.assertEqual(self.get(view, params).status_code, 200)
+                self.assertLessEqual(len(ctx), limit, (view.__name__, [q["sql"][:70] for q in ctx]))
+
+    def test_print_only_describes_and_applies_applied_filters(self):
+        self.build_day(D21)
+        captured = {}
+
+        def fake_pdf(**kwargs):
+            captured.update(kwargs)
+            return b"%PDF", "x.pdf"
+
+        with fake_today(D23), mock.patch("reports.views.generate_report_pdf_bytes", side_effect=fake_pdf):
+            self.get(DailySummaryPrintView, {"date": "2026-12-21"})
+            whole_rows = len([r for r in captured["rows"] if r["type"] == "Invoice"])
+            whole_desc = captured["filter_description"]
+            self.get(DailySummaryPrintView, {"date": "2026-12-21", "sales_man_id": self.sm1.id,
+                                              "sales_man_link_name_id": self.link_fsd.id})
+        self.assertEqual(whole_rows, 3)
+        self.assertNotIn("Sales man", whole_desc)
+        self.assertIn("Sales man: sale_man_1", captured["filter_description"])
+        self.assertIn("Link name: FSD", captured["filter_description"])
+        self.assertEqual(len([r for r in captured["rows"] if r["type"] == "Invoice"]), 1)
+        self.assertEqual(len([r for r in captured["rows"] if r["type"] == "Payment"]), 1)

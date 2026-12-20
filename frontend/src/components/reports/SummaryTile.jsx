@@ -11,12 +11,12 @@ const TONES = {
 // One headline figure. `hint` is a small secondary line (e.g. a count).
 const SummaryTile = ({ label, value, hint, tone = 'neutral', emphasis = false }) => (
     <div
-        className={`rounded-xl border p-4 ${
+        className={`rounded-xl border p-3 sm:p-4 ${
             emphasis ? 'bg-primary-50/60 border-primary-200' : 'bg-white border-neutral-200'
         }`}
     >
         <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">{label}</p>
-        <p className={`mt-1 font-bold tabular-nums ${emphasis ? 'text-3xl' : 'text-2xl'} ${TONES[tone] || TONES.neutral}`}>
+        <p className={`mt-1 font-bold tabular-nums break-words ${emphasis ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} ${TONES[tone] || TONES.neutral}`}>
             {value}
         </p>
         {hint && <p className="mt-1 text-xs text-neutral-500">{hint}</p>}

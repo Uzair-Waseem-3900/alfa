@@ -121,22 +121,22 @@ const DailySummaryReportPage = () => {
     const methodsTotal = methods.reduce((sum, m) => sum + toNumber(m.amount), 0);
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
             <div>
                 <BackLink to="/reports">Back to Reports</BackLink>
                 <div className="flex items-center gap-3 mt-2">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-700 to-accent-600 flex items-center justify-center shadow-md shadow-primary-900/20 flex-shrink-0">
                         <CalendarDays className="w-5 h-5 text-white" />
                     </div>
-                    <h1 className="text-3xl font-bold text-neutral-900">Daily Summary</h1>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-neutral-900">Daily Summary</h1>
                 </div>
                 <p className="text-neutral-500 mt-1">Everything about the day on one screen: sales, cash collected and returns</p>
             </div>
 
             {/* Date bar: ONE row on desktop — day navigation, filters, status, actions (wraps only on small screens) */}
-            <Card hover={false} className={`p-3 ${isToday && lastUpdated ? 'pb-7' : ''}`}>
-                <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
-                    <div className="flex flex-shrink-0 items-center gap-1.5">
+            <Card hover={false} className={`p-3 ${isToday && lastUpdated ? 'xl:pb-7' : ''}`}>
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+                    <div className="flex w-full flex-wrap items-center gap-1.5 xl:w-auto xl:flex-shrink-0 xl:flex-nowrap">
                         <Button
                             size="sm" variant="secondary" icon={ChevronLeft} aria-label="Previous day" className="h-10"
                             disabled={!prevDate}
@@ -149,7 +149,7 @@ const DailySummaryReportPage = () => {
                             max={today}
                             onChange={(e) => handleDateChange(e.target.value)}
                             aria-label="Select day"
-                            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:border-primary-500"
+                            className="h-10 min-w-0 flex-1 rounded-xl border border-neutral-200 bg-white px-3 text-sm xl:flex-none text-neutral-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:border-primary-500"
                         />
                         <Button
                             size="sm" variant="secondary" icon={ChevronRight} aria-label="Next day" className="h-10"
@@ -189,7 +189,8 @@ const DailySummaryReportPage = () => {
                         )}
                     </div>
 
-                    <div className="relative ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+                    <div className="relative flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:ml-auto xl:w-auto xl:flex-shrink-0 xl:flex-nowrap">
+                        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:items-center">
                         <DailySummaryFilters
                             salesManId={salesManId}
                             linkNameId={linkNameId}
@@ -198,13 +199,14 @@ const DailySummaryReportPage = () => {
                                 setLinkNameId(ln);
                             }}
                         />
+                        </div>
 
-                        <div className="flex items-center gap-2">
-                            <Button size="sm" variant="secondary" icon={RefreshCw} className="h-10" onClick={refresh}>Refresh</Button>
-                            <Button size="sm" variant="secondary" icon={Printer} className="h-10" onClick={handlePrint} loading={printing}>Print</Button>
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                            <Button size="sm" variant="secondary" icon={RefreshCw} className="h-10 w-full sm:w-auto" onClick={refresh}>Refresh</Button>
+                            <Button size="sm" variant="secondary" icon={Printer} className="h-10 w-full sm:w-auto" onClick={handlePrint} loading={printing}>Print</Button>
                         </div>
                         {isToday && lastUpdated && (
-                            <span className="absolute right-0 top-full mt-1.5 whitespace-nowrap text-[11px] leading-none text-neutral-500">
+                            <span className="text-[11px] leading-none text-neutral-500 sm:basis-full sm:text-right xl:absolute xl:right-0 xl:top-full xl:mt-1.5 xl:basis-auto xl:whitespace-nowrap">
                                 Updated {lastUpdated.toLocaleTimeString()} · refreshes every minute
                             </span>
                         )}
@@ -234,7 +236,7 @@ const DailySummaryReportPage = () => {
                     {/* Headline figures */}
                     <section aria-label="Sales" className="space-y-3">
                         <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Sales</h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                             <SummaryTile label="Total Invoices" value={data.total_invoices} />
                             <SummaryTile label="Invoices Amount" value={rs(data.total_invoices_amount)} />
                             <SummaryTile
@@ -248,7 +250,7 @@ const DailySummaryReportPage = () => {
 
                     <section aria-label="Cash collected" className="space-y-3">
                         <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Cash Collected</h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                             <SummaryTile
                                 label="Total Cash Collected" emphasis tone="success"
                                 value={rs(data.total_cash_collected)}
@@ -276,8 +278,8 @@ const DailySummaryReportPage = () => {
                                         const pct = methodsTotal > 0 ? (toNumber(m.amount) / methodsTotal) * 100 : 0;
                                         return (
                                             <li key={m.name}>
-                                                <div className="flex justify-between text-sm">
-                                                    <span className="text-neutral-700">{m.name}</span>
+                                                <div className="flex justify-between gap-3 text-sm">
+                                                    <span className="text-neutral-700 min-w-0 break-words">{m.name}</span>
                                                     <span className="font-semibold tabular-nums text-neutral-900">{rs(m.amount)}</span>
                                                 </div>
                                                 <div className="mt-1 h-2 rounded-full bg-neutral-100 overflow-hidden">
@@ -296,7 +298,7 @@ const DailySummaryReportPage = () => {
 
                     <section aria-label="Returns" className="space-y-3">
                         <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Returns</h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                             <SummaryTile label="Total Returns" value={data.total_returns} />
                             <SummaryTile label="Returns Amount" value={rs(data.total_returns_amount)} tone="error" />
                         </div>

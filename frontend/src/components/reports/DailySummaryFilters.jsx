@@ -16,7 +16,7 @@ const DailySummaryFilters = ({ salesManId, linkNameId, onChange }) => {
             <Dropdown
                 label="Sales Man"
                 inlineLabel
-                className="w-full sm:w-56 xl:w-52"
+                className="w-full sm:w-52 xl:w-52"
                 icon={Users}
                 value={salesManId}
                 onChange={(value) => onChange({ salesManId: value, linkNameId: '' })}

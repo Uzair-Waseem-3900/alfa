@@ -45,12 +45,12 @@ const ProductBar = ({ product, max }) => {
     const backShare = out > 0 ? Math.min((back / out) * 100, 100) : 0;
     return (
         <li>
-            <div className="flex justify-between gap-3 text-sm">
-                <span className="text-neutral-700 truncate">
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-3 text-sm">
+                <span className="text-neutral-700 sm:truncate">
                     {product.product_name}
                     <span className="text-neutral-400"> · {product.product_code}</span>
                 </span>
-                <span className="font-semibold tabular-nums text-neutral-900 whitespace-nowrap">
+                <span className="font-semibold tabular-nums text-neutral-900 sm:whitespace-nowrap">
                     {units(out)}
                     {back > 0 && <span className="font-normal text-neutral-500"> (returned {units(back)})</span>}
                     {prev > 0 && <span className="font-normal text-neutral-500"> (+{units(prev)} from earlier bills)</span>}
@@ -96,7 +96,7 @@ const DailySummaryStock = ({ data, date, filters, refreshToken }) => {
                 </Card>
             ) : (
                 <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                         <SummaryTile
                             label="Units Out" value={units(data.stock_units_out)}
                             hint={`Across ${units(data.stock_products_count)} product${data.stock_products_count === 1 ? '' : 's'} (confirmed invoices)`}
@@ -132,7 +132,7 @@ const DailySummaryStock = ({ data, date, filters, refreshToken }) => {
                             </ul>
                             <div className="mt-4">
                                 <Button
-                                    variant="secondary" icon={showAll ? ChevronUp : ChevronDown}
+                                    variant="secondary" className="w-full sm:w-auto" icon={showAll ? ChevronUp : ChevronDown}
                                     onClick={() => setShowAll((v) => !v)}
                                 >
                                     {showAll ? 'Hide all products' : 'Show all products'}

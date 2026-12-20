@@ -29,12 +29,12 @@ const DailySummarySection = ({ title, icon: Icon, date, filters, fetchFn, column
 
     return (
         <Card hover={false} className="p-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-neutral-100">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-neutral-100">
                 <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-lg bg-primary-50 flex items-center justify-center flex-shrink-0">
                         <Icon className="w-5 h-5 text-primary-700" />
                     </div>
-                    <h2 className="text-lg font-semibold text-neutral-900 truncate">{title}</h2>
+                    <h2 className="text-base sm:text-lg font-semibold text-neutral-900 truncate">{title}</h2>
                 </div>
                 <Badge>{meta.count}</Badge>
             </div>
@@ -55,7 +55,42 @@ const DailySummarySection = ({ title, icon: Icon, date, filters, fetchFn, column
                 <p className="px-5 py-8 text-center text-sm text-neutral-500">{emptyText}</p>
             ) : (
                 <>
-                    <Table columns={columns} data={data} onRowClick={onRowClick} />
+                    {/* Phones: one stacked card per row (a wide table is unusable there) */}
+                    <ul className="md:hidden divide-y divide-neutral-100">
+                        {data.map((row, index) => {
+                            const [first, ...rest] = columns;
+                            return (
+                                <li key={row.id || index}>
+                                    <div
+                                        className={`px-4 py-3 space-y-2 ${onRowClick ? 'cursor-pointer active:bg-neutral-50' : ''}`}
+                                        onClick={() => onRowClick?.(row)}
+                                        {...(onRowClick ? {
+                                            role: 'button',
+                                            tabIndex: 0,
+                                            onKeyDown: (e) => { if (e.key === 'Enter') onRowClick(row); },
+                                        } : {})}
+                                    >
+                                        <div className="text-sm font-semibold text-neutral-900 break-words">
+                                            {first.render ? first.render(row[first.key], row) : row[first.key]}
+                                        </div>
+                                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                                            {rest.map((col) => (
+                                                <div key={col.key} className="min-w-0">
+                                                    <dt className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{col.label}</dt>
+                                                    <dd className="text-sm text-neutral-700 break-words">
+                                                        {col.render ? col.render(row[col.key], row) : row[col.key]}
+                                                    </dd>
+                                                </div>
+                                            ))}
+                                        </dl>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <div className="hidden md:block">
+                        <Table columns={columns} data={data} onRowClick={onRowClick} />
+                    </div>
                     {meta.totalPages > 1 && (
                         <div className="p-4 border-t border-neutral-100">
                             <Pagination

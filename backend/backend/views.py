@@ -58,7 +58,7 @@ class TriggerAllCatchUpsView(APIView):
                           accepted ones (local, no partner call) and contacts a
                           partner ONLY to re-send an undelivered request or to ask
                           about one still undecided after 10 minutes (missed doorbell)
-        8. reports     — Daily Summary: freezes every finished day (from 2026-12-20)
+        8. reports     — Daily Summary: freezes every finished day (from 2026-12-21)
                           that has no stored row yet, oldest first, max 31 days per
                           call; O(1) (one indexed query) when already up to date
 

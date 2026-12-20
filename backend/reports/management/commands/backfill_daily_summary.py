@@ -17,7 +17,7 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--from", dest="date_from", help="YYYY-MM-DD (default: 2026-12-20)")
+        parser.add_argument("--from", dest="date_from", help="YYYY-MM-DD (default: 2026-12-21)")
         parser.add_argument("--to", dest="date_to", help="YYYY-MM-DD (default: yesterday)")
         parser.add_argument("--force", action="store_true", help="Overwrite existing rows.")
 

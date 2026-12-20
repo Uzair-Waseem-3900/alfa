@@ -26,7 +26,7 @@ COMPANY_NAME=os.getenv("COMPANY_NAME")
 # First calendar day (Asia/Karachi) the Daily Summary report exists for.
 # Nothing before it is frozen, stored or shown. To try the report on earlier
 # days locally, lower it temporarily — and restore it before deploying.
-DAILY_SUMMARY_START_DATE = date(2026, 12, 12)
+DAILY_SUMMARY_START_DATE = date(2026, 12, 21)
 
 # ---- B2B (rate-list sharing between our own softwares) ----
 # This software only READS another software's rate list (consumer half of the

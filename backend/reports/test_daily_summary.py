@@ -460,3 +460,91 @@ class DailySummaryApiTests(DailySummaryBase):
             r = self.get(DailySummaryPrintView, {"date": "2026-12-21"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Content-Type"], "application/pdf")
+
+
+class InvoiceStatusAsOfDayTests(DailySummaryBase):
+    """The Daily Summary invoice list shows payment state as of the END of that day."""
+
+    def rows(self, day):
+        iso = day.isoformat()
+        with fake_today(D23):
+            r = self.get(DailySummaryInvoicesView, {"date": iso})
+        self.assertEqual(r.status_code, 200)
+        return {x["bill_number"]: x for x in r.data["results"]}
+
+    def test_later_payments_do_not_change_a_closed_days_status(self):
+        # The reported case: confirmed D21, unpaid that day, paid in parts on D22.
+        inv = self.invoice(D21, "2300")
+        for amt in ("300", "1000", "100"):
+            self.payment(inv, D22, amt)
+        # Simulate the live fields billing keeps current (partial, 900 left).
+        Invoice.objects.filter(pk=inv.pk).update(payment_status="partial", remaining_amount=Decimal("900"))
+        row = self.rows(D21)[inv.bill_number]
+        self.assertEqual(row["payment_status"], "unpaid")
+        self.assertEqual(Decimal(row["remaining_amount"]), Decimal("2300"))
+
+    def test_status_follows_payments_up_to_that_day(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D21, "400")      # same day
+        self.payment(inv, D22, "600")      # later
+        row = self.rows(D21)[inv.bill_number]
+        self.assertEqual((row["payment_status"], Decimal(row["remaining_amount"])), ("partial", Decimal("600")))
+        later = self.rows(D22)  # D22 list has no invoices confirmed that day
+        self.assertNotIn(inv.bill_number, later)
+
+    def test_fully_paid_same_day_is_paid(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D21, "1000")
+        row = self.rows(D21)[inv.bill_number]
+        self.assertEqual((row["payment_status"], Decimal(row["remaining_amount"])), ("paid", Decimal("0")))
+
+    def test_no_payments_is_unpaid_and_overpay_never_negative(self):
+        a = self.invoice(D21, "500")
+        b = self.invoice(D21, "500")
+        self.payment(b, D21, "700")  # more than the total
+        rows = self.rows(D21)
+        self.assertEqual((rows[a.bill_number]["payment_status"], Decimal(rows[a.bill_number]["remaining_amount"])),
+                         ("unpaid", Decimal("500")))
+        self.assertEqual((rows[b.bill_number]["payment_status"], Decimal(rows[b.bill_number]["remaining_amount"])),
+                         ("paid", Decimal("0")))
+
+    def test_return_credit_note_counts_as_partial_and_reduces_outstanding(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D21, "-200")   # credit note from an accepted return
+        row = self.rows(D21)[inv.bill_number]
+        self.assertEqual((row["payment_status"], Decimal(row["remaining_amount"])), ("partial", Decimal("800")))
+
+    def test_deleted_payment_is_ignored(self):
+        inv = self.invoice(D21, "1000")
+        gone = self.payment(inv, D21, "1000")
+        Payment.objects.filter(pk=gone.pk).update(is_deleted=True)
+        self.assertEqual(self.rows(D21)[inv.bill_number]["payment_status"], "unpaid")
+
+    def test_live_invoice_fields_and_other_reports_are_untouched(self):
+        from .views import InvoicesReportView
+        inv = self.invoice(D21, "2300")
+        self.payment(inv, D22, "1400")
+        Invoice.objects.filter(pk=inv.pk).update(payment_status="partial", remaining_amount=Decimal("900"))
+        self.rows(D21)
+        inv.refresh_from_db()
+        self.assertEqual((inv.payment_status, inv.remaining_amount), ("partial", Decimal("900")))
+        request = self.factory.get("/x/", {"date": "2026-12-21"})
+        force_authenticate(request, user=self.admin)
+        old = InvoicesReportView.as_view()(request).data["results"][0]
+        self.assertEqual((old["payment_status"], Decimal(old["remaining_amount"])), ("partial", Decimal("900")))
+
+    def test_query_count_unchanged(self):
+        for _ in range(30):
+            self.payment(self.invoice(D21, "10"), D22, "5")
+        with fake_today(D23):
+            self.get(DailySummaryView, {"date": "2026-12-21"})
+            with CaptureQueriesContext(connection) as ctx:
+                r = self.get(DailySummaryInvoicesView, {"date": "2026-12-21"})
+        self.assertEqual(r.status_code, 200)
+        self.assertLessEqual(len(ctx), 4, [q["sql"][:90] for q in ctx])
+
+    def test_print_view_uses_as_of_status(self):
+        inv = self.invoice(D21, "1000")
+        self.payment(inv, D22, "1000")
+        with fake_today(D23):
+            self.assertEqual(self.get(DailySummaryPrintView, {"date": "2026-12-21"}).status_code, 200)

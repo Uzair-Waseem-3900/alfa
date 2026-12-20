@@ -1,7 +1,8 @@
 import datetime
 from decimal import Decimal
 
-from django.db.models import Count, DecimalField, F, OuterRef, Q, QuerySet, Subquery, Sum
+from django.db.models import Case, Count, DecimalField, F, OuterRef, Q, QuerySet, Subquery, Sum, Value, When
+from django.db.models.functions import Greatest
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
@@ -1299,3 +1300,47 @@ def get_daily_summary(day: datetime.date) -> dict:
     figures["next_date"] = next_day if next_day <= today else None
     figures["start_date"] = DAILY_SUMMARY_START_DATE
     return figures
+
+
+def get_daily_summary_invoices_queryset(day: datetime.date) -> QuerySet:
+    """
+    The day's invoices (same set as the headers) with their payment state AS OF
+    THE END OF THAT DAY, for the Daily Summary list only — so a bill that was
+    unpaid on the 19th still reads "Unpaid" on the 19th after it is paid on the
+    20th. Reads/derives only; nothing on Invoice or Payment is changed, and the
+    live payment_status/remaining_amount fields (and every other report) are
+    untouched.
+
+    Mirrors billing.services._sync_invoice_payment_summary exactly, restricted
+    to payments with payment_date <= day:
+        outstanding = max(0, grand_total - cash_received - return_credits)
+        paid    -> outstanding <= 0
+        partial -> cash_received > 0 or return_credits > 0
+        unpaid  -> otherwise
+    Two correlated sums run inside the page's own query (index on
+    Payment.invoice FK), so cost stays O(page size) with no extra round trips.
+    """
+    payments = Payment.objects.filter(
+        invoice=OuterRef("pk"), is_deleted=False, payment_date__lte=day,
+    ).order_by().values("invoice")
+    money = DecimalField(max_digits=20, decimal_places=4)
+    zero = Value(_ZERO, output_field=money)
+    return (
+        get_invoices_report_queryset(date=day.isoformat())
+        .annotate(
+            cash_as_of=Coalesce(
+                Subquery(payments.filter(amount__gt=0).annotate(s=Sum("amount")).values("s")[:1], output_field=money), zero),
+            credits_as_of=Coalesce(
+                Subquery(payments.filter(amount__lt=0).annotate(s=Sum("amount")).values("s")[:1], output_field=money), zero),
+        )
+        .annotate(
+            outstanding_as_of=Greatest(F("grand_total") + F("credits_as_of") - F("cash_as_of"), zero, output_field=money),
+        )
+        .annotate(
+            payment_status_as_of=Case(
+                When(outstanding_as_of__lte=0, then=Value(Invoice.PaymentStatus.PAID)),
+                When(Q(cash_as_of__gt=0) | Q(credits_as_of__lt=0), then=Value(Invoice.PaymentStatus.PARTIAL)),
+                default=Value(Invoice.PaymentStatus.UNPAID),
+            ),
+        )
+    )

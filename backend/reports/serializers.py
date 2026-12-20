@@ -405,3 +405,20 @@ class DailySummaryPaymentItemSerializer(PaymentReportItemSerializer):
         if confirmed and timezone.localtime(confirmed).date() == obj.payment_date:
             return "today"
         return "previous"
+
+
+class DailySummaryInvoiceItemSerializer(InvoiceReportItemSerializer):
+    """
+    Invoice row for the Daily Summary list: payment state AS OF THE END OF THAT
+    DAY (annotated by selectors.get_daily_summary_invoices_queryset). The live
+    payment_status/remaining_amount fields are intentionally NOT exposed here —
+    they change when later payments arrive, which would make a closed day look
+    different from how it was.
+    """
+    payment_status = serializers.CharField(source="payment_status_as_of", read_only=True)
+    remaining_amount = serializers.DecimalField(
+        source="outstanding_as_of", max_digits=20, decimal_places=4, read_only=True,
+    )
+
+    class Meta(InvoiceReportItemSerializer.Meta):
+        read_only_fields = InvoiceReportItemSerializer.Meta.fields

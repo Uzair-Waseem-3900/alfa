@@ -38,10 +38,10 @@ const invoiceColumns = [
     { key: 'bill_number', label: 'Bill #', width: '150px' },
     { key: 'customer_name', label: 'Customer' },
     { key: 'grand_total', label: 'Amount', render: (v) => rs(v) },
-    { key: 'remaining_amount', label: 'Outstanding', render: (v) => rs(v) },
+    { key: 'remaining_amount', label: 'Outstanding (end of day)', render: (v) => rs(v) },
     {
         key: 'payment_status',
-        label: 'Status',
+        label: 'Status (end of day)',
         render: (v) => <Badge variant={v}>{v ? v.charAt(0).toUpperCase() + v.slice(1) : 'N/A'}</Badge>,
     },
 ];

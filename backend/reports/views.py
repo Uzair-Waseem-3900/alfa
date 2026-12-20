@@ -9,6 +9,7 @@ from .permissions import IsAdminOrSuperuser
 from .services import catch_up_daily_summaries
 from .selectors import (
     get_daily_summary,
+    get_daily_summary_invoices_queryset,
     get_asset_depreciation_report_queryset,
     get_asset_depreciation_report_stats,
     get_asset_depreciation_report_stats_all_time,
@@ -56,6 +57,7 @@ from .selectors import (
 )
 from .serializers import (
     DailySummaryDateFilterSerializer,
+    DailySummaryInvoiceItemSerializer,
     DailySummaryPaymentItemSerializer,
     DailySummarySerializer,
     AssetDepreciationReportItemSerializer,
@@ -1160,10 +1162,10 @@ class DailySummaryView(generics.RetrieveAPIView):
 class DailySummaryInvoicesView(generics.ListAPIView):
     """GET /reports/daily-summary/invoices/?date= — that day's invoices (paginated)."""
     permission_classes = [IsAdminOrSuperuser]
-    serializer_class   = InvoiceReportItemSerializer
+    serializer_class   = DailySummaryInvoiceItemSerializer
 
     def get_queryset(self):
-        return get_invoices_report_queryset(date=_daily_summary_date(self.request).isoformat())
+        return get_daily_summary_invoices_queryset(_daily_summary_date(self.request))
 
 
 class DailySummaryPaymentsView(generics.ListAPIView):
@@ -1205,7 +1207,7 @@ class DailySummaryPrintView(APIView):
         iso = day.isoformat()
 
         rows = []
-        for r in InvoiceReportItemSerializer(get_invoices_report_queryset(date=iso), many=True).data:
+        for r in DailySummaryInvoiceItemSerializer(get_daily_summary_invoices_queryset(day), many=True).data:
             rows.append({
                 "type": "Invoice", "reference": r["bill_number"], "bill": r["bill_number"],
                 "customer": r["customer_name"], "amount": r["grand_total"], "detail": r["payment_status"],

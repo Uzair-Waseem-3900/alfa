@@ -1198,10 +1198,9 @@ class DailySummaryStockView(generics.ListAPIView):
     permission_classes = [IsAdminOrSuperuser]
     serializer_class   = DailySummaryStockItemSerializer
 
-    def list(self, request, *args, **kwargs):
-        rows = get_daily_summary_stock_rows(_daily_summary_date(request))
-        page = self.paginate_queryset(rows)
-        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+    def get_queryset(self):
+        # A queryset (closed day) or a list (live day) — the global paginator takes both.
+        return get_daily_summary_stock_rows(_daily_summary_date(self.request))
 
 
 class DailySummaryPrintView(APIView):
@@ -1242,7 +1241,9 @@ class DailySummaryPrintView(APIView):
                 "customer": r["customer_name"], "amount": r["total_return_amount"], "detail": "",
             })
 
-        for p in DailySummaryStockItemSerializer(get_daily_summary_stock_rows(day), many=True).data:
+        # Live/unstored days already carry the product list — don't compute it twice.
+        stock_rows = data["stock_products"] if "stock_products" in data else get_daily_summary_stock_rows(day)
+        for p in DailySummaryStockItemSerializer(stock_rows, many=True).data:
             rows.append({
                 "type": "Stock", "reference": p["product_code"], "bill": "",
                 "customer": p["product_name"], "amount": p["value_out"],

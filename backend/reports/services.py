@@ -24,8 +24,9 @@ _FIELDS = (
     *_STOCK_TOTAL_KEYS,
 )
 
-# Bounded insert size for per-product rows (days x products can be large).
-_PRODUCT_BATCH = 500
+# Bounded insert size for per-product rows (days x products can be large). Large
+# enough that a 31-day catch-up is a handful of round trips, not one per 500 rows.
+_PRODUCT_BATCH = 3000
 
 
 def _seconds_into_local_day() -> float:

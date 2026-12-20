@@ -83,7 +83,9 @@ class DailySummaryProduct(models.Model):
     makes a racing duplicate freeze a harmless no-op.
     """
 
-    summary = models.ForeignKey(DailySummary, on_delete=models.CASCADE, related_name="products")
+    # db_index=False: the unique (summary, product) constraint and the ordered index
+    # below both lead with summary, so a separate FK index would be a third copy.
+    summary = models.ForeignKey(DailySummary, on_delete=models.CASCADE, related_name="products", db_index=False)
     product = models.ForeignKey("purchases.Product", on_delete=models.PROTECT, related_name="+")
     product_name = models.CharField(max_length=255)
     product_code = models.CharField(max_length=100)
@@ -103,7 +105,7 @@ class DailySummaryProduct(models.Model):
             models.UniqueConstraint(fields=["summary", "product"], name="uniq_daily_summary_product"),
         ]
         indexes = [
-            models.Index(fields=["summary", "-units_out"], name="idx_dsp_summary_units"),
+            models.Index(fields=["summary", "-units_out", "product"], name="idx_dsp_summary_units"),
         ]
 
     def __str__(self):

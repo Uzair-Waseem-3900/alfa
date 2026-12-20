@@ -3,7 +3,9 @@ from decimal import Decimal
 
 from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, OuterRef, Q, QuerySet, Subquery, Sum, Value, When
 from django.db.models.functions import Greatest
-from django.db.models.functions import Coalesce, TruncDate
+from django.db import connection
+from django.db.models import FloatField
+from django.db.models.functions import Cast, Coalesce, TruncDate
 from django.utils import timezone
 
 from backend.search import search_q
@@ -1203,10 +1205,19 @@ def compute_range_stock(start: datetime.date, end: datetime.date) -> dict:
         return products[product_id]
 
     wide = DecimalField(max_digits=30, decimal_places=10)
+    # factor = grand_total / (grand_total + discount) — billing.utils.invoice_discount_factor.
+    # SQLite stores whole-number decimals as INTEGER, and INTEGER / INTEGER
+    # truncates (900/1000 -> 0), so there the denominator is cast to REAL to force
+    # real division; Postgres numeric / numeric is already exact and is left as-is.
+    # grand_total >= 0 with discount > 0 guarantees a positive denominator (no
+    # division by zero); anything else falls back to factor 1, like the helper.
+    denominator = F("invoice__grand_total") + F("invoice__invoice_discount_amount")
+    if connection.vendor == "sqlite":
+        denominator = Cast(denominator, FloatField())
     discount_factor = Case(
         When(
-            invoice__invoice_discount_amount__gt=0,
-            then=F("invoice__grand_total") / (F("invoice__grand_total") + F("invoice__invoice_discount_amount")),
+            Q(invoice__invoice_discount_amount__gt=0, invoice__grand_total__gte=0),
+            then=F("invoice__grand_total") / denominator,
         ),
         default=Value(Decimal("1")), output_field=wide,
     )

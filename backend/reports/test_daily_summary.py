@@ -241,6 +241,8 @@ class CatchUpTests(DailySummaryBase):
             catch_up_daily_summaries()
             stored = get_daily_summary(D21)
         for k, v in live.items():
+            if k == "stock_products":   # stored as DailySummaryProduct rows, checked in StockTests
+                continue
             self.assertEqual(stored[k], v, k)
 
     def test_frozen_day_never_changes_afterwards(self):
@@ -451,8 +453,8 @@ class DailySummaryApiTests(DailySummaryBase):
             self.get(DailySummaryView)  # warm catch-up
             with CaptureQueriesContext(connection) as ctx:
                 self.get(DailySummaryView)
-        # 1 latest-frozen check + invoices + payments + returns + method split
-        self.assertLessEqual(len(ctx), 6, [q["sql"][:90] for q in ctx])
+        # 1 catch-up check + invoices + payments + returns + method split + stock out + stock back
+        self.assertLessEqual(len(ctx), 8, [q["sql"][:90] for q in ctx])
 
     def test_print_view_renders_pdf(self):
         inv = self.invoice(D21)
@@ -620,6 +622,21 @@ class StockTests(DailySummaryBase):
         self.line(discounted, x, 10, gross="1000")            # factor = 900 / 1000
         f = compute_day_figures(D21)
         self.assertEqual(f["stock_value_out"], Decimal("1900.0000"))
+
+    def test_fractional_discount_factor_is_exact_not_truncated(self):
+        # 1000 gross, grand_total 818.18 after a 181.82 discount: factor must not collapse to 0 or 1.
+        x = self.product("X")
+        inv = self.invoice(D21, total="818.18")
+        Invoice.objects.filter(pk=inv.pk).update(invoice_discount_amount=Decimal("181.82"))
+        self.line(inv, x, 10, gross="1000")
+        self.assertEqual(compute_day_figures(D21)["stock_value_out"], Decimal("818.1800"))
+
+    def test_zero_total_with_a_discount_never_divides_by_zero(self):
+        x = self.product("X")
+        inv = self.invoice(D21, total="0")
+        Invoice.objects.filter(pk=inv.pk).update(invoice_discount_amount=Decimal("5"))
+        self.line(inv, x, 1, gross="100")
+        self.assertEqual(compute_day_figures(D21)["stock_value_out"], Decimal("0"))
 
     def test_full_return_value_equals_out_value_under_discount(self):
         x = self.product("X")
@@ -797,3 +814,4 @@ class StockTests(DailySummaryBase):
             r = self.get(DailySummaryPrintView, {"date": "2026-12-21"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Content-Type"], "application/pdf")
+

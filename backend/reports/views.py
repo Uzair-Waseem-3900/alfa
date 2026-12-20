@@ -10,6 +10,7 @@ from .services import catch_up_daily_summaries
 from .selectors import (
     get_daily_summary,
     get_daily_summary_invoices_queryset,
+    get_daily_summary_stock_rows,
     get_asset_depreciation_report_queryset,
     get_asset_depreciation_report_stats,
     get_asset_depreciation_report_stats_all_time,
@@ -59,6 +60,7 @@ from .serializers import (
     DailySummaryDateFilterSerializer,
     DailySummaryInvoiceItemSerializer,
     DailySummaryPaymentItemSerializer,
+    DailySummaryStockItemSerializer,
     DailySummarySerializer,
     AssetDepreciationReportItemSerializer,
     CustomerReturnReportItemSerializer,
@@ -1186,6 +1188,22 @@ class DailySummaryReturnsView(generics.ListAPIView):
         return get_customer_returns_report_queryset(date=_daily_summary_date(self.request).isoformat())
 
 
+class DailySummaryStockView(generics.ListAPIView):
+    """
+    GET /reports/daily-summary/stock/?date= — the day's per-product stock
+    movement (paginated, ordered by units out). A closed day pages through its
+    stored rows in the database; today (or a not-yet-stored day) is computed
+    live and paged in Python — bounded by that one day's distinct products.
+    """
+    permission_classes = [IsAdminOrSuperuser]
+    serializer_class   = DailySummaryStockItemSerializer
+
+    def list(self, request, *args, **kwargs):
+        rows = get_daily_summary_stock_rows(_daily_summary_date(request))
+        page = self.paginate_queryset(rows)
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+
 class DailySummaryPrintView(APIView):
     """
     GET /reports/daily-summary/print/?date= — one PDF: the day's headers as
@@ -1224,6 +1242,16 @@ class DailySummaryPrintView(APIView):
                 "customer": r["customer_name"], "amount": r["total_return_amount"], "detail": "",
             })
 
+        for p in DailySummaryStockItemSerializer(get_daily_summary_stock_rows(day), many=True).data:
+            rows.append({
+                "type": "Stock", "reference": p["product_code"], "bill": "",
+                "customer": p["product_name"], "amount": p["value_out"],
+                "detail": (
+                    f"Out {p['units_out']} / Returned (today's inv.) {p['returned_today_units']}"
+                    f" / Returned (previous inv.) {p['returned_prev_units']} / Net {p['net_units_out']}"
+                ),
+            })
+
         stats = [
             {"label": "Total Invoices", "value": data["total_invoices"]},
             {"label": "Invoices Amount", "value": data["total_invoices_amount"]},
@@ -1235,6 +1263,13 @@ class DailySummaryPrintView(APIView):
             {"label": "Net Outstanding From Today's Invoices", "value": data["net_outstanding_today_invoices"]},
             {"label": "Total Returns", "value": data["total_returns"]},
             {"label": "Returns Amount", "value": data["total_returns_amount"]},
+            {"label": "Stock Units Out", "value": data["stock_units_out"]},
+            {"label": "Stock Value Out (before tax)", "value": data["stock_value_out"]},
+            {"label": "Returned Units - Today's Invoices", "value": data["stock_returned_today_units"]},
+            {"label": "Returned Value - Today's Invoices", "value": data["stock_returned_today_value"]},
+            {"label": "Net Stock Out Today", "value": data["stock_net_units_out_today"]},
+            {"label": "Returned Units - Previous Invoices", "value": data["stock_returned_prev_units"]},
+            {"label": "Returned Value - Previous Invoices", "value": data["stock_returned_prev_value"]},
         ] + [{"label": f"Via {m['name']}", "value": m["amount"]} for m in data["payment_methods"]]
 
         pdf_bytes, filename = generate_report_pdf_bytes(

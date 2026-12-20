@@ -1,7 +1,7 @@
 import datetime
 from decimal import Decimal
 
-from django.db.models import Case, Count, DecimalField, F, OuterRef, Q, QuerySet, Subquery, Sum, Value, When
+from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, OuterRef, Q, QuerySet, Subquery, Sum, Value, When
 from django.db.models.functions import Greatest
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
@@ -16,7 +16,7 @@ from purchases.selectors import _day_start, _next_day_start
 from purchases.models import Inventory, LostInventoryItem, PurchaseItem, PurchaseOrder, PurchaseReturn
 from payment_methods.models import PaymentAllocation
 
-from .models import DAILY_SUMMARY_START_DATE, DailySummary
+from .models import DAILY_SUMMARY_START_DATE, DailySummary, DailySummaryProduct
 
 
 def _clean(value):
@@ -1136,6 +1136,130 @@ def _money(value) -> Decimal:
     return value if value is not None else _ZERO
 
 
+_STOCK_TOTAL_KEYS = (
+    "stock_units_out", "stock_value_out", "stock_products_count",
+    "stock_returned_today_units", "stock_returned_today_value",
+    "stock_returned_prev_units", "stock_returned_prev_value",
+)
+_MONEY_4DP = Decimal("0.0001")
+
+
+def _zero_stock_totals() -> dict:
+    return {
+        "stock_units_out": 0, "stock_value_out": _ZERO, "stock_products_count": 0,
+        "stock_returned_today_units": 0, "stock_returned_today_value": _ZERO,
+        "stock_returned_prev_units": 0, "stock_returned_prev_value": _ZERO,
+    }
+
+
+def _stock_row(product_id, name, code) -> dict:
+    return {
+        "product_id": product_id, "product_name": name, "product_code": code,
+        "units_out": 0, "value_out": _ZERO,
+        "returned_today_units": 0, "returned_today_value": _ZERO,
+        "returned_prev_units": 0, "returned_prev_value": _ZERO,
+    }
+
+
+def compute_range_stock(start: datetime.date, end: datetime.date) -> dict:
+    """
+    {day: {"totals": {stock_*...}, "products": [row, ...]}} for EVERY local day
+    in [start, end], from live data, in a fixed 2 grouped queries however many
+    days the range spans (invoice lines out, return items back). Rows are
+    sorted (-units_out, product_id) — the same order the stored table is read in.
+
+    OUT   — lines of invoices confirmed that day. The invoice set is the
+            Invoices report's own queryset (no drafts, no data-entry, no
+            deleted), so it ties to the headers. Quantity is the full invoiced
+            quantity, never net of later returns.
+    BACK  — items of returns accepted that day, from the Customer Returns
+            report's own queryset (pending returns excluded), so units tie to
+            the Returns header. "Today's" = the returned invoice was itself
+            confirmed on the same local day; everything else is "previous".
+
+    Values = quantity x billed price (line_gross), before tax, scaled by the
+    invoice-level discount — exactly calculate_return_line_total's basis
+    (billing.utils.invoice_discount_factor), so a full return of a line equals
+    its out value. Net stock out today = units_out - returned_today_units
+    (derived at read time, not stored).
+
+    Cost: O(lines/items of the range) in the database (GROUP BY day, product);
+    index-served by the invoices'/returns' confirmed_at/accepted_at ranges and
+    the lines' invoice/return FK indexes. Python only merges the grouped rows
+    (one per product per day).
+    """
+    from billing.models import InvoiceItem, ReturnItem
+
+    start_iso, end_iso = start.isoformat(), end.isoformat()
+    out, day = {}, start
+    while day <= end:
+        out[day] = {"totals": _zero_stock_totals(), "products": {}}
+        day += datetime.timedelta(days=1)
+
+    def entry(d, product_id, name, code):
+        products = out[d]["products"]
+        if product_id not in products:
+            products[product_id] = _stock_row(product_id, name, code)
+        return products[product_id]
+
+    wide = DecimalField(max_digits=30, decimal_places=10)
+    discount_factor = Case(
+        When(
+            invoice__invoice_discount_amount__gt=0,
+            then=F("invoice__grand_total") / (F("invoice__grand_total") + F("invoice__invoice_discount_amount")),
+        ),
+        default=Value(Decimal("1")), output_field=wide,
+    )
+    value_expr = ExpressionWrapper(F("line_gross") * discount_factor, output_field=wide)
+
+    invoices = get_invoices_report_queryset(date_from=start_iso, date_to=end_iso).order_by().values("pk")
+    lines = (
+        InvoiceItem.objects.filter(invoice__in=invoices)
+        .annotate(day=TruncDate("invoice__confirmed_at"))
+        .values("day", "product_id", "product__name", "product__code")
+        .annotate(units=Sum("quantity"), value=Sum(value_expr))
+    )
+    for r in lines:
+        row = entry(r["day"], r["product_id"], r["product__name"], r["product__code"])
+        row["units_out"] = r["units"]
+        row["value_out"] = _money(r["value"]).quantize(_MONEY_4DP)
+
+    returns = get_customer_returns_report_queryset(date_from=start_iso, date_to=end_iso).order_by().values("pk")
+    same_day = Q(inv_day=F("day"))
+    items = (
+        ReturnItem.objects.filter(return_record__in=returns)
+        .annotate(
+            day=TruncDate("return_record__accepted_at"),
+            inv_day=TruncDate("return_record__invoice__confirmed_at"),
+        )
+        .values("day", "invoice_item__product_id", "invoice_item__product__name", "invoice_item__product__code")
+        .annotate(
+            units=Sum("quantity"), value=Sum("line_total"),
+            today_units=Sum("quantity", filter=same_day), today_value=Sum("line_total", filter=same_day),
+        )
+    )
+    for r in items:
+        row = entry(r["day"], r["invoice_item__product_id"], r["invoice_item__product__name"], r["invoice_item__product__code"])
+        today_units, today_value = r["today_units"] or 0, _money(r["today_value"])
+        row["returned_today_units"], row["returned_today_value"] = today_units, today_value
+        row["returned_prev_units"] = r["units"] - today_units
+        row["returned_prev_value"] = _money(r["value"]) - today_value
+
+    for d, data in out.items():
+        rows = sorted(data["products"].values(), key=lambda x: (-x["units_out"], x["product_id"]))
+        t = data["totals"]
+        for row in rows:
+            t["stock_units_out"] += row["units_out"]
+            t["stock_value_out"] += row["value_out"]
+            t["stock_products_count"] += 1 if row["units_out"] else 0
+            t["stock_returned_today_units"] += row["returned_today_units"]
+            t["stock_returned_today_value"] += row["returned_today_value"]
+            t["stock_returned_prev_units"] += row["returned_prev_units"]
+            t["stock_returned_prev_value"] += row["returned_prev_value"]
+        data["products"] = rows
+    return out
+
+
 def _zero_figures(day: datetime.date) -> dict:
     return {
         "date": day,
@@ -1145,14 +1269,16 @@ def _zero_figures(day: datetime.date) -> dict:
         "cash_on_today_invoices": _ZERO, "cash_on_previous_invoices": _ZERO,
         "total_returns": 0, "total_returns_amount": _ZERO,
         "payment_methods": [],
+        **_zero_stock_totals(),
+        "stock_products": [],
     }
 
 
 def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
     """
     {day: figures} for EVERY local calendar day in [start, end], from live
-    data, in a fixed 4 grouped queries however many days the range spans
-    (invoices, payments, returns, payment-method split). Days with no activity
+    data, in a fixed 6 grouped queries however many days the range spans
+    (invoices, payments, returns, payment-method split, stock out, stock back). Days with no activity
     come back as zeros.
 
     This is the single implementation behind both the live "today" read and
@@ -1244,6 +1370,11 @@ def compute_range_figures(start: datetime.date, end: datetime.date) -> dict:
                 {"name": row["payment_method__name"], "amount": str(row["total"])}
             )
 
+    # --- stock out / back (2 more grouped queries) ---------------------------
+    for d, stock in compute_range_stock(start, end).items():
+        out[d].update(stock["totals"])
+        out[d]["stock_products"] = stock["products"]
+
     return out
 
 
@@ -1261,7 +1392,28 @@ _DAILY_SUMMARY_FIELDS = (
     "total_invoices", "total_invoices_amount", "total_payments", "total_cash_collected",
     "advance_payments_count", "advance_payments_amount", "cash_on_today_invoices",
     "cash_on_previous_invoices", "total_returns", "total_returns_amount", "payment_methods",
+    *_STOCK_TOTAL_KEYS,
 )
+TOP_PRODUCTS_LIMIT = 10
+_STOCK_ROW_FIELDS = (
+    "product_id", "product_name", "product_code", "units_out", "value_out",
+    "returned_today_units", "returned_today_value", "returned_prev_units", "returned_prev_value",
+)
+
+
+def get_daily_summary_stock_rows(day: datetime.date):
+    """
+    The day's per-product stock rows, ordered (-units_out, product_id).
+    Frozen day -> a queryset over the stored DailySummaryProduct rows (indexed,
+    paginated in the database). Today / not-yet-stored day -> a list computed
+    live (O(distinct products that one day), paginated in Python). Both shapes
+    expose the same attribute/key names, so one serializer serves both.
+    """
+    if day < timezone.localdate():
+        summary_id = DailySummary.objects.filter(date=day).values_list("pk", flat=True).first()
+        if summary_id is not None:
+            return DailySummaryProduct.objects.filter(summary_id=summary_id).order_by("-units_out", "product_id")
+    return compute_range_stock(day, day)[day]["products"]
 
 
 def get_daily_summary(day: datetime.date) -> dict:
@@ -1283,8 +1435,14 @@ def get_daily_summary(day: datetime.date) -> dict:
     if row is not None:
         figures = {f: getattr(row, f) for f in _DAILY_SUMMARY_FIELDS}
         figures["date"] = row.date
+        figures["top_products"] = list(
+            DailySummaryProduct.objects.filter(summary_id=row.pk)
+            .order_by("-units_out", "product_id").values(*_STOCK_ROW_FIELDS)[:TOP_PRODUCTS_LIMIT]
+        )
     else:
         figures = compute_day_figures(day)
+        figures["top_products"] = figures["stock_products"][:TOP_PRODUCTS_LIMIT]
+    figures["stock_net_units_out_today"] = figures["stock_units_out"] - figures["stock_returned_today_units"]
 
     figures["is_live"] = day == today
     figures["is_frozen"] = row is not None

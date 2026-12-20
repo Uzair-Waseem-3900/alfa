@@ -357,6 +357,29 @@ class DailySummaryPaymentMethodSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=20, decimal_places=4)
 
 
+class DailySummaryStockItemSerializer(serializers.Serializer):
+    """
+    One product's stock movement on a day. Reads either a stored
+    DailySummaryProduct (closed day) or a live dict (today) — both expose the
+    same names, so the response shape never depends on which one it was.
+    """
+    product_id           = serializers.IntegerField()
+    product_name         = serializers.CharField()
+    product_code         = serializers.CharField()
+    units_out            = serializers.IntegerField()
+    value_out            = serializers.DecimalField(max_digits=20, decimal_places=4)
+    returned_today_units = serializers.IntegerField()
+    returned_today_value = serializers.DecimalField(max_digits=20, decimal_places=4)
+    returned_prev_units  = serializers.IntegerField()
+    returned_prev_value  = serializers.DecimalField(max_digits=20, decimal_places=4)
+    net_units_out        = serializers.SerializerMethodField()
+
+    def get_net_units_out(self, obj):
+        """Same definition as the headline tile: out minus returns of today's invoices."""
+        get = obj.get if isinstance(obj, dict) else lambda k: getattr(obj, k)
+        return get("units_out") - get("returned_today_units")
+
+
 class DailySummarySerializer(serializers.Serializer):
     date                           = serializers.DateField()
     start_date                     = serializers.DateField()
@@ -377,6 +400,15 @@ class DailySummarySerializer(serializers.Serializer):
     total_returns                  = serializers.IntegerField()
     total_returns_amount           = serializers.DecimalField(max_digits=20, decimal_places=4)
     payment_methods                = DailySummaryPaymentMethodSerializer(many=True)
+    stock_units_out                = serializers.IntegerField()
+    stock_value_out                = serializers.DecimalField(max_digits=20, decimal_places=4)
+    stock_products_count           = serializers.IntegerField()
+    stock_returned_today_units     = serializers.IntegerField()
+    stock_returned_today_value     = serializers.DecimalField(max_digits=20, decimal_places=4)
+    stock_returned_prev_units      = serializers.IntegerField()
+    stock_returned_prev_value      = serializers.DecimalField(max_digits=20, decimal_places=4)
+    stock_net_units_out_today      = serializers.IntegerField()
+    top_products                   = DailySummaryStockItemSerializer(many=True)
 
 
 class DailySummaryPaymentItemSerializer(PaymentReportItemSerializer):

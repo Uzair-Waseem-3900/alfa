@@ -19,14 +19,8 @@ import InlineAlert from '../../components/ui/InlineAlert';
 import EmptyState from '../../components/ui/EmptyState';
 import SummaryTile from '../../components/reports/SummaryTile';
 import DailySummarySection from '../../components/reports/DailySummarySection';
-
-const rs = (value) =>
-    `Rs. ${Number(value || 0).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-const toNumber = (value) => {
-    const n = typeof value === 'string' ? parseFloat(value) : value;
-    return Number.isNaN(n) ? 0 : n;
-};
+import DailySummaryStock from '../../components/reports/DailySummaryStock';
+import { rs, toNumber } from '../../components/reports/dailySummaryFormat';
 
 const WHEN_BADGE = {
     advance: { label: 'Advance', variant: 'info' },
@@ -268,6 +262,8 @@ const DailySummaryReportPage = () => {
                             <SummaryTile label="Returns Amount" value={rs(data.total_returns_amount)} tone="error" />
                         </div>
                     </section>
+
+                    <DailySummaryStock data={data} date={date} refreshToken={refreshToken} />
 
                     {/* Detail lists — each paginated, remounted per date */}
                     <DailySummarySection

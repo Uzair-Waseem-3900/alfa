@@ -12,6 +12,7 @@ export const reportsApi = {
         invoices: (params = {}) => api.get(`/reports/daily-summary/invoices/${buildQuery(params)}`),
         payments: (params = {}) => api.get(`/reports/daily-summary/payments/${buildQuery(params)}`),
         returns: (params = {}) => api.get(`/reports/daily-summary/returns/${buildQuery(params)}`),
+        stock: (params = {}) => api.get(`/reports/daily-summary/stock/${buildQuery(params)}`),
     },
     invoices: {
         get: (params = {}) => {

@@ -3,8 +3,8 @@ import datetime
 from django.db import transaction
 from django.utils import timezone
 
-from .models import DAILY_SUMMARY_START_DATE, DailySummary
-from .selectors import compute_range_figures
+from .models import DAILY_SUMMARY_START_DATE, DailySummary, DailySummaryProduct
+from .selectors import _STOCK_TOTAL_KEYS, compute_range_figures
 
 # Max days frozen per catch-up call. Rows are computed in fixed grouped
 # queries and inserted in one statement, so the cap is only a safety bound on
@@ -21,7 +21,11 @@ _FIELDS = (
     "total_invoices", "total_invoices_amount", "total_payments", "total_cash_collected",
     "advance_payments_count", "advance_payments_amount", "cash_on_today_invoices",
     "cash_on_previous_invoices", "total_returns", "total_returns_amount", "payment_methods",
+    *_STOCK_TOTAL_KEYS,
 )
+
+# Bounded insert size for per-product rows (days x products can be large).
+_PRODUCT_BATCH = 500
 
 
 def _seconds_into_local_day() -> float:
@@ -37,9 +41,30 @@ def last_freezable_day() -> datetime.date:
     return last
 
 
-def _rows_for(days: list) -> list:
+def _rows_for(days: list):
+    """(DailySummary rows, {day: product-row dicts}) for the days, computed in
+    one fixed set of grouped queries — never per day."""
     figures = compute_range_figures(days[0], days[-1])
-    return [DailySummary(date=d, **{f: figures[d][f] for f in _FIELDS}) for d in days]
+    rows = [DailySummary(date=d, **{f: figures[d][f] for f in _FIELDS}) for d in days]
+    return rows, {d: figures[d]["stock_products"] for d in days}
+
+
+def _write_product_rows(days: list, products_by_day: dict) -> None:
+    """Bulk-insert the per-product rows of freshly written summary days. Safe
+    against a racing freeze: unique (summary, product) + ignore_conflicts."""
+    ids = dict(DailySummary.objects.filter(date__in=days).values_list("date", "pk"))
+    batch = [
+        DailySummaryProduct(
+            summary_id=ids[d], product_id=r["product_id"],
+            **{k: r[k] for k in (
+                "product_name", "product_code", "units_out", "value_out",
+                "returned_today_units", "returned_today_value",
+                "returned_prev_units", "returned_prev_value",
+            )},
+        )
+        for d in days if d in ids for r in products_by_day[d]
+    ]
+    DailySummaryProduct.objects.bulk_create(batch, batch_size=_PRODUCT_BATCH, ignore_conflicts=True)
 
 
 def catch_up_daily_summaries(*, max_days: int = DAILY_SUMMARY_MAX_DAYS_PER_CALL) -> int:
@@ -77,9 +102,11 @@ def catch_up_daily_summaries(*, max_days: int = DAILY_SUMMARY_MAX_DAYS_PER_CALL)
     if not missing:
         return 0
 
-    rows = _rows_for(missing)
+    rows, products_by_day = _rows_for(missing)
+    # One transaction: a day is never stored without its product rows.
     with transaction.atomic():
         DailySummary.objects.bulk_create(rows, ignore_conflicts=True)
+        _write_product_rows(missing, products_by_day)
     return len(rows)
 
 
@@ -97,12 +124,15 @@ def freeze_days(days: list, *, force: bool = False) -> int:
         )]
         if not days:
             return 0
-    figures = compute_range_figures(days[0], days[-1])
+    rows, products_by_day = _rows_for(days)
     with transaction.atomic():
-        for d in days:
-            values = {f: figures[d][f] for f in _FIELDS}
+        for row in rows:
+            values = {f: getattr(row, f) for f in _FIELDS}
             if force:
-                DailySummary.objects.update_or_create(date=d, defaults=values)
+                DailySummary.objects.update_or_create(date=row.date, defaults=values)
+                # Rebuild this day's product rows (bounded by that day's products).
+                DailySummaryProduct.objects.filter(summary__date=row.date).delete()
             else:
-                DailySummary.objects.get_or_create(date=d, defaults=values)
+                DailySummary.objects.get_or_create(date=row.date, defaults=values)
+        _write_product_rows(days, products_by_day)
     return len(days)

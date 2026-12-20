@@ -5,6 +5,7 @@ from .views import (
     DailySummaryPaymentsView,
     DailySummaryPrintView,
     DailySummaryReturnsView,
+    DailySummaryStockView,
     DailySummaryView,
     AssetDepreciationReportPrintView,
     AssetDepreciationReportView,
@@ -43,6 +44,7 @@ urlpatterns = [
     path("daily-summary/invoices/", DailySummaryInvoicesView.as_view(), name="report-daily-summary-invoices"),
     path("daily-summary/payments/", DailySummaryPaymentsView.as_view(), name="report-daily-summary-payments"),
     path("daily-summary/returns/", DailySummaryReturnsView.as_view(), name="report-daily-summary-returns"),
+    path("daily-summary/stock/", DailySummaryStockView.as_view(), name="report-daily-summary-stock"),
     path("daily-summary/print/", DailySummaryPrintView.as_view(), name="report-daily-summary-print"),
 
     path("invoices/", InvoicesReportView.as_view(), name="report-invoices"),

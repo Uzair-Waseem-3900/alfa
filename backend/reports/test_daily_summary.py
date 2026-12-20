@@ -9,18 +9,19 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-from billing.models import Customer, Invoice, Payment, Return
+from billing.models import Customer, Invoice, InvoiceItem, Payment, Return, ReturnItem
 from billing.services import ADVANCE_PAYMENT_NOTE
 from payment_methods.models import PaymentAllocation, PaymentMethod
+from purchases.models import Category, Product
 from users.models import User
 
-from .models import DailySummary
+from .models import DailySummary, DailySummaryProduct
 from . import services
 from .selectors import compute_day_figures, get_daily_summary
 from .services import catch_up_daily_summaries, freeze_days
 from .views import (
     DailySummaryInvoicesView, DailySummaryPaymentsView, DailySummaryPrintView,
-    DailySummaryReturnsView, DailySummaryView,
+    DailySummaryReturnsView, DailySummaryStockView, DailySummaryView,
 )
 
 D20 = datetime.date(2026, 12, 20)
@@ -548,3 +549,251 @@ class InvoiceStatusAsOfDayTests(DailySummaryBase):
         self.payment(inv, D22, "1000")
         with fake_today(D23):
             self.assertEqual(self.get(DailySummaryPrintView, {"date": "2026-12-21"}).status_code, 200)
+
+
+class StockTests(DailySummaryBase):
+    """Stock out / back per product, per day — headers, stored rows, endpoint."""
+
+    def setUp(self):
+        super().setUp()
+        self.category = Category.objects.create(name="Cat")
+        self._p = 0
+
+    def product(self, name):
+        self._p += 1
+        return Product.objects.create(name=name, code=f"P{self._p:03d}", category=self.category)
+
+    def line(self, invoice, product, qty, gross=None):
+        return InvoiceItem.objects.create(
+            invoice=invoice, product=product, quantity=qty, effective_price=Decimal("100"),
+            line_gross=Decimal(gross if gross is not None else qty * 100),
+        )
+
+    def back(self, invoice, accepted_day, items, *, status=Return.Status.ACCEPTED):
+        """items = [(InvoiceItem, qty, line_total)] -> a Return with matching totals."""
+        r = self.ret(invoice, accepted_day, str(sum(Decimal(t) for _, _, t in items)), status=status)
+        for line, qty, total in items:
+            ReturnItem.objects.create(return_record=r, invoice_item=line, quantity=qty, line_total=Decimal(total))
+        return r
+
+    def rows(self, f):
+        return {r["product_name"]: r for r in f["stock_products"]}
+
+    # --- the user's own example ------------------------------------------------
+    def test_units_are_summed_per_product_across_invoices(self):
+        x, y = self.product("X"), self.product("Y")
+        a, b = self.invoice(D21), self.invoice(D21)
+        self.line(a, x, 10)
+        self.line(b, x, 5)
+        self.line(b, y, 10)
+        f = compute_day_figures(D21)
+        rows = self.rows(f)
+        self.assertEqual((rows["X"]["units_out"], rows["Y"]["units_out"]), (15, 10))
+        self.assertEqual((f["stock_units_out"], f["stock_products_count"]), (25, 2))
+        self.assertEqual([r["product_name"] for r in f["stock_products"]], ["X", "Y"])  # biggest first
+
+    def test_excludes_draft_data_entry_deleted_and_other_days(self):
+        x = self.product("X")
+        self.line(self.invoice(D21), x, 1)
+        self.line(self.invoice(D21, status=Invoice.Status.DRAFT), x, 100)
+        self.line(self.invoice(D21, data_entry=True), x, 100)
+        gone = self.invoice(D21)
+        self.line(gone, x, 100)
+        Invoice.objects.filter(pk=gone.pk).update(is_deleted=True)
+        self.line(self.invoice(D22), x, 100)
+        self.assertEqual(compute_day_figures(D21)["stock_units_out"], 1)
+
+    def test_full_invoiced_quantity_counts_even_if_returned_later(self):
+        x = self.product("X")
+        inv = self.invoice(D21)
+        ln = self.line(inv, x, 10)
+        self.back(inv, D22, [(ln, 4, "400")])
+        self.assertEqual(compute_day_figures(D21)["stock_units_out"], 10)
+
+    # --- value basis -------------------------------------------------------------
+    def test_value_is_before_tax_and_after_invoice_discount(self):
+        x = self.product("X")
+        plain = self.invoice(D21)
+        self.line(plain, x, 10, gross="1000")
+        discounted = self.invoice(D21, total="900")           # grand_total 900 ...
+        Invoice.objects.filter(pk=discounted.pk).update(invoice_discount_amount=Decimal("100"))  # ... after a 100 discount
+        self.line(discounted, x, 10, gross="1000")            # factor = 900 / 1000
+        f = compute_day_figures(D21)
+        self.assertEqual(f["stock_value_out"], Decimal("1900.0000"))
+
+    def test_full_return_value_equals_out_value_under_discount(self):
+        x = self.product("X")
+        inv = self.invoice(D21, total="900")
+        Invoice.objects.filter(pk=inv.pk).update(invoice_discount_amount=Decimal("100"))
+        ln = self.line(inv, x, 10, gross="1000")
+        self.back(inv, D21, [(ln, 10, "900")])     # what accept_return credits for the whole line
+        f = compute_day_figures(D21)
+        self.assertEqual(f["stock_value_out"], f["stock_returned_today_value"])
+
+    # --- returns ---------------------------------------------------------------------
+    def test_returns_split_today_vs_previous_and_net(self):
+        x, y = self.product("X"), self.product("Y")
+        today_inv, old_inv = self.invoice(D21), self.invoice(D20)
+        tl, ol = self.line(today_inv, x, 10), self.line(old_inv, y, 7)
+        self.back(today_inv, D21, [(tl, 2, "200")])
+        self.back(old_inv, D21, [(ol, 3, "300")])
+        self.back(today_inv, D21, [(tl, 5, "500")], status=Return.Status.PENDING)  # pending: ignored
+        f = compute_day_figures(D21)
+        self.assertEqual((f["stock_units_out"], f["stock_returned_today_units"], f["stock_returned_prev_units"]), (10, 2, 3))
+        self.assertEqual((f["stock_returned_today_value"], f["stock_returned_prev_value"]), (Decimal("200"), Decimal("300")))
+        rows = self.rows(f)
+        self.assertEqual(rows["Y"]["units_out"], 0)                 # only returned, not sent out today
+        self.assertEqual(rows["Y"]["returned_prev_units"], 3)
+        # ties to the Returns header
+        self.assertEqual(f["total_returns_amount"], f["stock_returned_today_value"] + f["stock_returned_prev_value"])
+
+    def test_net_stock_out_today_ignores_previous_invoice_returns(self):
+        x = self.product("X")
+        today_inv, old_inv = self.invoice(D21), self.invoice(D20)
+        tl, ol = self.line(today_inv, x, 10), self.line(old_inv, x, 9)
+        self.back(today_inv, D21, [(tl, 2, "200")])
+        self.back(old_inv, D21, [(ol, 4, "400")])
+        with fake_today(D23):
+            s = get_daily_summary(D21)
+        self.assertEqual(s["stock_net_units_out_today"], 8)   # 10 - 2, previous (4) NOT deducted
+
+    # --- frozen storage ------------------------------------------------------------
+    def test_frozen_day_stores_rows_and_equals_live(self):
+        x, y = self.product("X"), self.product("Y")
+        inv, old = self.invoice(D21), self.invoice(D20)
+        self.line(inv, x, 6)
+        yl = self.line(old, y, 4)
+        self.back(old, D21, [(yl, 1, "100")])
+        live = compute_day_figures(D21)
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            stored = get_daily_summary(D21)
+            live_top = get_daily_summary(D23)
+        for k in ("stock_units_out", "stock_value_out", "stock_products_count", "stock_returned_today_units",
+                  "stock_returned_prev_units", "stock_returned_prev_value", "stock_net_units_out_today"):
+            self.assertEqual(stored[k], live.get(k, stored[k]), k)
+        self.assertEqual(DailySummaryProduct.objects.filter(summary__date=D21).count(), 2)
+        self.assertEqual([(p["product_name"], p["units_out"]) for p in stored["top_products"]], [("X", 6), ("Y", 0)])
+        self.assertEqual(live_top["top_products"], [])
+
+    def test_closed_days_stock_never_changes_afterwards(self):
+        x = self.product("X")
+        inv = self.invoice(D21)
+        ln = self.line(inv, x, 5)
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            self.line(self.invoice(D21), x, 99)          # late/back-dated activity
+            self.back(inv, D21, [(ln, 2, "200")])
+            r = self.get(DailySummaryStockView, {"date": "2026-12-21"})
+            s = get_daily_summary(D21)
+        self.assertEqual([(p["units_out"], p["returned_today_units"]) for p in r.data["results"]], [(5, 0)])
+        self.assertEqual(s["stock_units_out"], 5)
+
+    def test_product_rows_are_a_snapshot_of_name_and_code(self):
+        x = self.product("Old Name")
+        self.line(self.invoice(D21), x, 1)
+        with fake_today(D23):
+            catch_up_daily_summaries()
+        Product.objects.filter(pk=x.pk).update(name="Renamed")
+        with fake_today(D23):
+            r = self.get(DailySummaryStockView, {"date": "2026-12-21"})
+        self.assertEqual(r.data["results"][0]["product_name"], "Old Name")
+
+    def test_several_days_frozen_together_get_their_own_product_rows(self):
+        x, y = self.product("X"), self.product("Y")
+        self.line(self.invoice(D20), x, 1)
+        self.line(self.invoice(D22), y, 3)
+        with fake_today(D23 + datetime.timedelta(days=1)):
+            self.assertEqual(catch_up_daily_summaries(), 4)
+        per_day = {d: list(DailySummaryProduct.objects.filter(summary__date=d).values_list("product_name", "units_out"))
+                   for d in (D20, D21, D22, D23)}
+        self.assertEqual(per_day, {D20: [("X", 1)], D21: [], D22: [("Y", 3)], D23: []})
+
+    def test_racing_freeze_does_not_duplicate_or_crash(self):
+        x = self.product("X")
+        self.line(self.invoice(D20), x, 2)
+        real = services._rows_for
+
+        def racing(days):
+            rows, products = real(days)
+            winner = DailySummary.objects.create(date=D20, stock_units_out=2)
+            DailySummaryProduct.objects.create(summary=winner, product=x, product_name="X", product_code="P001", units_out=2)
+            return rows, products
+
+        with fake_today(D22), mock.patch("reports.services._rows_for", side_effect=racing):
+            catch_up_daily_summaries()
+        self.assertEqual(DailySummaryProduct.objects.filter(summary__date=D20).count(), 1)
+
+    def test_force_backfill_rebuilds_product_rows_idempotently(self):
+        x = self.product("X")
+        self.line(self.invoice(D21), x, 4)
+        for _ in range(2):
+            self.assertEqual(freeze_days([D21], force=True), 1)
+            self.assertEqual(
+                list(DailySummaryProduct.objects.filter(summary__date=D21).values_list("units_out", flat=True)), [4])
+        self.assertEqual(freeze_days([D21]), 0)  # plain run skips an existing day
+
+    def test_freeze_query_count_stays_fixed_with_stock(self):
+        products = [self.product(f"P{i}") for i in range(5)]
+        for d in (D20, D21, D22):
+            inv = self.invoice(d)
+            for p in products:
+                self.line(inv, p, 2)
+        with fake_today(D20 + datetime.timedelta(days=31)):
+            with CaptureQueriesContext(connection) as ctx:
+                catch_up_daily_summaries()
+        self.assertLessEqual(len(ctx), 18, [q["sql"][:70] for q in ctx])
+
+    # --- API -------------------------------------------------------------------------
+    def test_stock_endpoint_paginates_frozen_and_live_identically(self):
+        for i in range(30):
+            self.line(self.invoice(D21), self.product(f"Prod {i:02d}"), 30 - i)
+        self.line(self.invoice(D23), self.product("Live"), 1)
+        with fake_today(D23):
+            catch_up_daily_summaries()
+            p1 = self.get(DailySummaryStockView, {"date": "2026-12-21", "page": 1}).data
+            p2 = self.get(DailySummaryStockView, {"date": "2026-12-21", "page": 2}).data
+            live = self.get(DailySummaryStockView, {"date": "2026-12-23"}).data
+        self.assertEqual((p1["count"], len(p1["results"]), len(p2["results"])), (30, 25, 5))
+        units = [r["units_out"] for r in p1["results"] + p2["results"]]
+        self.assertEqual(units, sorted(units, reverse=True))
+        self.assertEqual(set(live["results"][0]), set(p1["results"][0]))   # same shape
+        self.assertEqual(live["results"][0]["net_units_out"], 1)
+
+    def test_summary_endpoint_carries_stock_and_top_ten(self):
+        for i in range(12):
+            self.line(self.invoice(D21), self.product(f"Prod {i:02d}"), 12 - i)
+        with fake_today(D23):
+            r = self.get(DailySummaryView, {"date": "2026-12-21"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["stock_units_out"], sum(range(1, 13)))
+        self.assertEqual(len(r.data["top_products"]), 10)
+        self.assertEqual(r.data["top_products"][0]["units_out"], 12)
+
+    def test_stock_endpoint_permissions_and_date_range(self):
+        plain = User.objects.create_user(email="s@example.com", password="Us3r-secret!", first_name="S", last_name="U")
+        with fake_today(D23):
+            self.assertEqual(self.get(DailySummaryStockView, user=plain).status_code, 403)
+            self.assertEqual(self.get(DailySummaryStockView, {"date": "2026-12-19"}).status_code, 400)
+            self.assertEqual(self.get(DailySummaryStockView, {"date": "2026-12-24"}).status_code, 400)
+
+    def test_stock_query_counts_are_fixed(self):
+        for i in range(30):
+            self.line(self.invoice(D21), self.product(f"P{i}"), 3)
+        self.line(self.invoice(D23), self.product("L"), 1)
+        with fake_today(D23):
+            self.get(DailySummaryView, {"date": "2026-12-21"})   # freeze
+            for params, limit in (({"date": "2026-12-21"}, 4), ({"date": "2026-12-23"}, 3)):
+                with CaptureQueriesContext(connection) as ctx:
+                    self.assertEqual(self.get(DailySummaryStockView, params).status_code, 200)
+                self.assertLessEqual(len(ctx), limit, [q["sql"][:80] for q in ctx])
+            with CaptureQueriesContext(connection) as ctx:
+                self.get(DailySummaryView, {"date": "2026-12-21"})
+            self.assertLessEqual(len(ctx), 4, [q["sql"][:80] for q in ctx])
+
+    def test_print_includes_stock(self):
+        self.line(self.invoice(D21), self.product("X"), 3)
+        with fake_today(D23):
+            r = self.get(DailySummaryPrintView, {"date": "2026-12-21"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/pdf")

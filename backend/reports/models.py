@@ -44,6 +44,21 @@ class DailySummary(models.Model):
     # [{"name": "Cash", "amount": "1200.0000"}, ...] — method names snapshotted.
     payment_methods = models.JSONField(default=list, blank=True)
 
+    # Stock moved that day. OUT = lines of invoices confirmed that day (same
+    # invoice set as total_invoices). RETURNED = items of returns accepted that
+    # day (same set as total_returns), split by whether the returned invoice
+    # was itself confirmed that day ("today's") or earlier ("previous").
+    # Values are quantity x billed price, before tax and after the invoice-level
+    # discount — the same basis a return is credited on, so a full return of a
+    # line equals its out value. Per-product rows live in DailySummaryProduct.
+    stock_units_out             = models.PositiveIntegerField(default=0)
+    stock_value_out             = models.DecimalField(max_digits=20, decimal_places=4, default=0)
+    stock_products_count        = models.PositiveIntegerField(default=0)
+    stock_returned_today_units  = models.PositiveIntegerField(default=0)
+    stock_returned_today_value  = models.DecimalField(max_digits=20, decimal_places=4, default=0)
+    stock_returned_prev_units   = models.PositiveIntegerField(default=0)
+    stock_returned_prev_value   = models.DecimalField(max_digits=20, decimal_places=4, default=0)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -53,3 +68,43 @@ class DailySummary(models.Model):
 
     def __str__(self):
         return f"Daily Summary {self.date}"
+
+
+class DailySummaryProduct(models.Model):
+    """
+    One row per product that moved on a frozen day (stock out and/or returned).
+    Written in the SAME transaction as its DailySummary row (never alone) and
+    never edited afterwards — so a closed day's stock table reads stored rows
+    and cannot change when later activity arrives. Name/code are snapshotted
+    (architecture.md: snapshot at lock-in).
+
+    Read path: filter(summary=<id>) ordered by (-units_out, product_id), served
+    by the (summary, -units_out) index; the unique (summary, product) pair also
+    makes a racing duplicate freeze a harmless no-op.
+    """
+
+    summary = models.ForeignKey(DailySummary, on_delete=models.CASCADE, related_name="products")
+    product = models.ForeignKey("purchases.Product", on_delete=models.PROTECT, related_name="+")
+    product_name = models.CharField(max_length=255)
+    product_code = models.CharField(max_length=100)
+
+    units_out = models.PositiveIntegerField(default=0)
+    value_out = models.DecimalField(max_digits=20, decimal_places=4, default=0)
+    returned_today_units = models.PositiveIntegerField(default=0)
+    returned_today_value = models.DecimalField(max_digits=20, decimal_places=4, default=0)
+    returned_prev_units  = models.PositiveIntegerField(default=0)
+    returned_prev_value  = models.DecimalField(max_digits=20, decimal_places=4, default=0)
+
+    class Meta:
+        verbose_name = "Daily Summary Product"
+        verbose_name_plural = "Daily Summary Products"
+        ordering = ["-units_out", "product_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["summary", "product"], name="uniq_daily_summary_product"),
+        ]
+        indexes = [
+            models.Index(fields=["summary", "-units_out"], name="idx_dsp_summary_units"),
+        ]
+
+    def __str__(self):
+        return f"{self.summary_id} — {self.product_name} x {self.units_out}"

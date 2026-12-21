@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Pencil, Trash2, X, LayoutGrid } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, LayoutGrid, Check } from 'lucide-react';
 import { useCRUD } from '../../hooks/usePurchases';
 import { purchasesApi } from '../../services/purchasesApi';
 import Table from '../../components/ui/Table';
@@ -75,36 +75,58 @@ const ShelvesPage = () => {
         {
             key: 'is_deleted',
             label: 'Status',
-            width: '170px',
-            render: (value, row) => (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                    <Badge variant={value ? 'error' : 'success'}>
-                        {value ? 'Deleted' : 'Active'}
-                    </Badge>
-                    {row.is_default && !value && (
-                        <Badge variant="info" title="Incoming stock with no shelf chosen goes here">Default</Badge>
-                    )}
-                </div>
+            width: '110px',
+            render: (value) => (
+                <Badge variant={value ? 'error' : 'success'}>
+                    {value ? 'Deleted' : 'Active'}
+                </Badge>
             ),
+        },
+        {
+            // One column, one fixed-size button: the current default shows a
+            // filled "Default" button, every other shelf an outlined
+            // "Set default" button in exactly the same spot.
+            key: 'is_default',
+            label: 'Default Shelf',
+            width: '150px',
+            render: (_, row) => {
+                if (row.is_deleted) return <span className="text-neutral-400">—</span>;
+                if (row.is_default) {
+                    return (
+                        <Button
+                            size="sm"
+                            variant="success"
+                            icon={Check}
+                            className="w-32 pointer-events-none"
+                            title="Incoming stock with no shelf chosen goes here"
+                            tabIndex={-1}
+                        >
+                            Default
+                        </Button>
+                    );
+                }
+                return isAdmin ? (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-32"
+                        title="Make this the default shelf for incoming stock"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            handleSetDefault(row);
+                        }}
+                    >
+                        Set default
+                    </Button>
+                ) : <span className="text-neutral-400">—</span>;
+            },
         },
         {
             key: 'actions',
             label: 'Actions',
-            width: '170px',
+            width: '100px',
             render: (_, row) => isAdmin && !row.is_deleted && (
                 <div className="flex items-center gap-1">
-                    {!row.is_default && (
-                        <button
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                handleSetDefault(row);
-                            }}
-                            title="Set as the default shelf for incoming stock"
-                            className="px-2 py-1 text-xs font-medium rounded-lg text-primary-700 hover:bg-primary-50 transition-colors"
-                        >
-                            Set default
-                        </button>
-                    )}
                     <button
                         onClick={(e) => {
                             e.stopPropagation();

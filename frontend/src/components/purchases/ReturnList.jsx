@@ -69,7 +69,12 @@ const ReturnList = ({ returns, onAccept, isAdmin, orderItems = [] }) => {
                                 <div className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center flex-shrink-0">
                                     <Undo2 className="w-4 h-4" />
                                 </div>
-                                <p className="font-semibold text-neutral-900">{returnItem.reference_number}</p>
+                                <Link
+                                    to={`/purchases/returns/${returnItem.id}`}
+                                    className="font-semibold text-neutral-900 hover:text-primary-600 hover:underline"
+                                >
+                                    {returnItem.reference_number}
+                                </Link>
                                 {getStatusBadge(returnItem.status)}
                             </div>
                             <p className="text-sm text-neutral-500 pl-11">

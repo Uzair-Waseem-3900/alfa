@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { purchasesApi } from '../../services/purchasesApi';
 import { extractErrorMessage } from '../../utils/errorMessage';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 import Button from '../../components/ui/Button';
 import BackLink from '../../components/ui/BackLink';
 import Card from '../../components/ui/Card';
@@ -185,9 +186,10 @@ const PurchaseReturnDetailPage = () => {
         setAcceptLoading(true);
         setAcceptError('');
         try {
-            await purchasesApi.returns.accept(returnId);
+            const accepted = await purchasesApi.returns.accept(returnId);
             await fetchReturnDetails();
-            toast.success('Return accepted successfully.');
+            const autoNote = describeAutoAllocatedShelves(accepted?.auto_allocated_shelves);
+            toast.success(autoNote ? `Return accepted successfully. ${autoNote}` : 'Return accepted successfully.');
             setShowAcceptConfirm(false);
         } catch (error) {
             console.error('Failed to accept return:', error);
@@ -461,7 +463,7 @@ const PurchaseReturnDetailPage = () => {
                 )}
             </Card>
 
-            {/* Shelf Allocation — pending returns only, required before accept */}
+            {/* Shelf Allocation — pending returns only, optional (gap auto-allocated on accept) */}
             {returnItem.status === 'pending' && (
                 <Card className="p-6" hover={false}>
                     <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
@@ -488,7 +490,10 @@ const PurchaseReturnDetailPage = () => {
                         </div>
                     </div>
                     <p className="text-sm text-neutral-500 mb-4">
-                        Select which shelf(s) each returned item is being pulled from before accepting this return.
+                        Optional — pick which shelf(s) each returned item is pulled from, or leave it. When you
+                        accept the return, any quantity not yet allocated is taken automatically from the shelves
+                        holding the most stock (shelves you already picked are kept). If the shelves can't cover
+                        an item, the accept is rejected and nothing changes.
                     </p>
                     {allocationError && (
                         <InlineAlert variant="error" message={allocationError} className="mb-4" />
@@ -509,6 +514,7 @@ const PurchaseReturnDetailPage = () => {
                                     disabled={bulkSaving || bulkAutoAllocating}
                                     productId={getItemProductId(item)}
                                     autoAllocateApi={purchasesApi.shelves.autoAllocate}
+                                    remainingHint=" — the rest is auto-allocated on accept"
                                 />
                             </div>
                         ))}
@@ -605,7 +611,7 @@ const PurchaseReturnDetailPage = () => {
                 onClose={() => setShowAcceptConfirm(false)}
                 onConfirm={handleAcceptReturn}
                 title="Accept Return"
-                message="Are you sure you want to accept this return? This action cannot be undone."
+                message="Are you sure you want to accept this return? This action cannot be undone. Any item without a complete shelf allocation will be auto-allocated from the shelves holding the most stock; shelves you already picked are kept."
                 confirmText="Accept"
                 variant="primary"
                 loading={acceptLoading}

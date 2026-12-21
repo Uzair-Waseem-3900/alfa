@@ -18,6 +18,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
 import { useInvoicesSummary } from '../../hooks/useBilling';
 import { extractErrorMessage } from '../../utils/errorMessage';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 
 const InvoicesPage = () => {
     const { user } = useAuth();
@@ -120,8 +121,9 @@ const InvoicesPage = () => {
         if (!confirmTarget) return;
         setConfirming(true);
         try {
-            await billingApi.invoices.confirm(confirmTarget);
-            toast.success('Invoice confirmed.');
+            const confirmed = await billingApi.invoices.confirm(confirmTarget);
+            const autoNote = describeAutoAllocatedShelves(confirmed?.auto_allocated_shelves);
+            toast.success(autoNote ? `Invoice confirmed. ${autoNote}` : 'Invoice confirmed.');
             setConfirmTarget(null);
             fetchInvoices();
             refetchSummary();
@@ -308,7 +310,7 @@ const InvoicesPage = () => {
                 onClose={() => setConfirmTarget(null)}
                 onConfirm={confirmConfirmInvoice}
                 title="Confirm Invoice"
-                message="Are you sure you want to confirm this invoice? Stock will be deducted and it can no longer be edited."
+                message="Are you sure you want to confirm this invoice? Stock will be deducted and it can no longer be edited. Any item without a complete shelf allocation will be auto-allocated from the shelves holding the most stock; shelves already picked are kept."
                 confirmText="Confirm"
                 variant="primary"
                 loading={confirming}

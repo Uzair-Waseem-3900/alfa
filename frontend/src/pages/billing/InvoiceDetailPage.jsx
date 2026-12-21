@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { extractErrorMessage } from '../../utils/errorMessage';
-import { creditScoreColorClass } from '../../utils/helpers';
+import { creditScoreColorClass, describeAutoAllocatedShelves } from '../../utils/helpers';
 import { billingApi } from '../../services/billingApi';
 import BackLink from '../../components/ui/BackLink';
 import Button from '../../components/ui/Button';
@@ -464,9 +464,10 @@ const InvoiceDetailPage = () => {
     const handleConfirmInvoice = async () => {
         setActionLoading(true);
         try {
-            await billingApi.invoices.confirm(id);
+            const confirmed = await billingApi.invoices.confirm(id);
             setConfirmAction(null);
-            toast.success('Invoice confirmed successfully.');
+            const autoNote = describeAutoAllocatedShelves(confirmed?.auto_allocated_shelves);
+            toast.success(autoNote ? `Invoice confirmed successfully. ${autoNote}` : 'Invoice confirmed successfully.');
             await fetchInvoiceCore();
         } catch (error) {
             console.error('Failed to confirm invoice:', error);
@@ -523,7 +524,7 @@ const InvoiceDetailPage = () => {
         message: confirmAction.type === 'deleteInvoice'
             ? deleteInvoiceMessage
             : confirmAction.type === 'confirmInvoice'
-                ? `Confirm invoice ${invoice?.bill_number}? This finalises pricing, reserves stock, and cannot be undone.`
+                ? `Confirm invoice ${invoice?.bill_number}? This finalises pricing, reserves stock, and cannot be undone. Any item without a complete shelf allocation will be auto-allocated from the shelves holding the most stock; shelves you already picked are kept.`
                 : confirmAction.type === 'settleInvoice'
                     ? `Settle invoice ${invoice?.bill_number}? The remaining Rs. ${amount(invoice?.credit_outstanding).toFixed(2)} will be written off and the invoice marked as paid. No cash is received or recorded, the amount is subtracted from this month's net profit, and this cannot be undone.`
                     : CONFIRM_CONFIG[confirmAction.type].message,
@@ -836,6 +837,12 @@ const InvoiceDetailPage = () => {
                                 </Button>
                             </div>
                         </div>
+                        <p className="text-sm text-neutral-500 mb-4">
+                            Optional — pick the shelves yourself, or leave it. When you confirm the invoice, any
+                            quantity not yet allocated is taken automatically from the shelves holding the most
+                            stock (shelves you already picked are kept). If the shelves can't cover an item, the
+                            confirm is rejected and nothing changes.
+                        </p>
                         <div className="space-y-4">
                             {invoice.items?.map((item) => {
                                 const state = shelfState[item.id] || {
@@ -863,6 +870,7 @@ const InvoiceDetailPage = () => {
                                             disabled={bulkSaving || bulkAutoAllocating}
                                             productId={item.product}
                                             autoAllocateApi={billingApi.shelves.autoAllocate}
+                                            remainingHint=" — the rest is auto-allocated on confirm"
                                         />
                                         {state.error && (
                                             <p className="text-sm text-error-600 mt-2">{state.error}</p>

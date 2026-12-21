@@ -1143,6 +1143,9 @@ def confirm_invoice(*, invoice_id: int, user) -> Invoice:
     5. Deducts quantity from Inventory
     6. Recomputes invoice-level totals
     7. Sets status=CONFIRMED
+
+    Any line not yet (fully) allocated to shelves is auto-allocated first —
+    the result is exposed on `invoice.auto_allocated_shelves`.
     """
     from rest_framework.exceptions import ValidationError
 
@@ -1150,7 +1153,10 @@ def confirm_invoice(*, invoice_id: int, user) -> Invoice:
     if invoice.status != Invoice.Status.DRAFT:
         raise ValidationError({"status": "Only draft invoices can be confirmed."})
 
-    from purchases.services import validate_allocations_complete, validate_shelf_consumption
+    from purchases.services import (
+        auto_fill_consumption_allocations, summarize_auto_allocations,
+        validate_allocations_complete, validate_shelf_consumption,
+    )
 
     # Sorted in Python (not .order_by) for two reasons: a deterministic
     # product order means two concurrent confirms lock products in the same
@@ -1164,10 +1170,26 @@ def confirm_invoice(*, invoice_id: int, user) -> Invoice:
     # confirms).
     sorted_items = sorted(invoice.items.all(), key=lambda i: i.product_id)
 
-    # Every sale line must already be fully allocated to shelf(s) it's
+    # Every sale line must end up fully allocated to shelf(s) it's
     # physically fulfilled from, and each named shelf must currently hold
     # enough of that product — checked before anything else is touched.
+    # Whatever the user hasn't allocated yet is auto-allocated first (gap
+    # only — manual rows are never touched); if shelves can't cover it the
+    # ValidationError rolls the whole confirm back.
+    auto_allocated = []
     for item in sorted_items:
+        added = auto_fill_consumption_allocations(
+            product=item.product, required=item.quantity,
+            existing=[{"shelf": a.shelf, "quantity": a.quantity} for a in item.shelf_allocations.all()],
+        )
+        if added:
+            InvoiceItemShelfAllocation.objects.bulk_create([
+                InvoiceItemShelfAllocation(invoice_item=item, shelf=a["shelf"], quantity=a["quantity"])
+                for a in added
+            ])
+            # Drop the stale prefetch so every later read sees the new rows.
+            getattr(item, "_prefetched_objects_cache", {}).pop("shelf_allocations", None)
+            auto_allocated += summarize_auto_allocations(product=item.product, added=added)
         validate_allocations_complete(
             product_name=item.product.name,
             allocated=item.allocated_quantity,
@@ -1382,6 +1404,7 @@ def confirm_invoice(*, invoice_id: int, user) -> Invoice:
         trigger="invoice_confirmed", reference=invoice.bill_number,
     )
 
+    invoice.auto_allocated_shelves = auto_allocated
     return invoice
 
 

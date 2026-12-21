@@ -53,6 +53,21 @@ export const creditScoreColorClass = (tier) => {
     return 'text-neutral-500';
 };
 
+// Human-readable summary of the shelves the backend auto-picked when a stock
+// outflow (invoice confirm, purchase-return accept, lost inventory) was
+// submitted without a complete shelf allocation. rows =
+// [{ product_name, shelf_name, quantity }]; '' when nothing was auto-allocated.
+export const describeAutoAllocatedShelves = (rows) => {
+    if (!rows || rows.length === 0) return '';
+    const byProduct = new Map();
+    rows.forEach((r) => {
+        byProduct.set(r.product_name, [...(byProduct.get(r.product_name) || []), `${r.quantity} from ${r.shelf_name}`]);
+    });
+    const parts = [...byProduct].map(([name, picks]) => `${name}: ${picks.join(', ')}`);
+    const extra = parts.length > 3 ? ` (+${parts.length - 3} more item(s) — see the shelf allocation details)` : '';
+    return `Shelves were auto-allocated — ${parts.slice(0, 3).join('; ')}${extra}.`;
+};
+
 // Returns true if a payment was auto-created against a return (credit note payment)
 export const isReturnPayment = (payment) => {
     if (!payment) return false;

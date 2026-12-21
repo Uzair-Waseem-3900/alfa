@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { purchasesApi } from '../../services/purchasesApi';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 import Card from '../../components/ui/Card';
 import SearchBar from '../../components/ui/SearchBar';
 import Input from '../../components/ui/Input';
@@ -182,7 +183,9 @@ const LostInventoryPage = () => {
     const hasInsufficientStock = cart.some((l) => !l.sufficient_stock);
     const lineAllocatedTotal = (line) => (line.shelf_allocations || [])
         .reduce((sum, a) => sum + (parseInt(a.quantity, 10) || 0), 0);
-    const hasUnallocatedShelves = cart.some((l) => lineAllocatedTotal(l) !== (Number(l.quantity) || 0));
+    // Under-allocation is fine — the backend auto-allocates the gap on submit.
+    // Only OVER-allocation is blocked (it can never be valid).
+    const hasOverAllocatedShelves = cart.some((l) => lineAllocatedTotal(l) > (Number(l.quantity) || 0));
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -201,8 +204,8 @@ const LostInventoryPage = () => {
             setError('One or more items exceed available stock. Adjust the quantity before submitting.');
             return;
         }
-        if (hasUnallocatedShelves) {
-            setError('Every item\'s shelf allocations must sum exactly to its quantity before submitting.');
+        if (hasOverAllocatedShelves) {
+            setError('An item\'s shelf allocations exceed its quantity. Reduce the allocation before submitting.');
             return;
         }
 
@@ -220,7 +223,10 @@ const LostInventoryPage = () => {
                 })),
                 note,
             });
-            setSuccessMessage(`Recorded as ${result.reference_number} — total loss Rs. ${formatCurrency(result.total_lost_amount)}.`);
+            const autoNote = describeAutoAllocatedShelves(result.auto_allocated_shelves);
+            setSuccessMessage(
+                `Recorded as ${result.reference_number} — total loss Rs. ${formatCurrency(result.total_lost_amount)}.${autoNote ? ` ${autoNote}` : ''}`
+            );
             setCart([]);
             setNote('');
         } catch (err) {
@@ -363,7 +369,7 @@ const LostInventoryPage = () => {
                                 </Button>
                                 <div className="md:col-span-6">
                                     <p className="text-xs font-medium text-neutral-700 mb-1.5">
-                                        Shelf Allocation (which shelves this quantity is taken from)
+                                        Shelf Allocation (which shelves this quantity is taken from) — optional, the rest is auto-allocated when you record
                                     </p>
                                     <ShelfAllocationEditor
                                         mode="consumption"
@@ -373,6 +379,7 @@ const LostInventoryPage = () => {
                                         requiredQuantity={Number(line.quantity) || 0}
                                         productId={line.product_id}
                                         autoAllocateApi={purchasesApi.shelves.autoAllocate}
+                                        remainingHint=" — the rest is auto-allocated when you record"
                                         disabled={bulkAutoAllocating}
                                     />
                                 </div>
@@ -403,7 +410,7 @@ const LostInventoryPage = () => {
                         <p className="text-sm text-neutral-500">Total Lost Value</p>
                         <p className="text-2xl font-bold text-error-600">Rs. {formatCurrency(grandTotal)}</p>
                     </div>
-                    <Button onClick={handleSubmit} loading={submitting} disabled={cart.length === 0 || hasUnallocatedShelves}>
+                    <Button onClick={handleSubmit} loading={submitting} disabled={cart.length === 0 || hasOverAllocatedShelves}>
                         Record Lost Inventory
                     </Button>
                 </div>

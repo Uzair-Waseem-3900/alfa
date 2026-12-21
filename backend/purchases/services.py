@@ -13,6 +13,7 @@ from .models import (
     StockMovementFlow, Supplier, SupplierPayment,
 )
 from .selectors import (
+    compute_auto_shelf_allocation,
     get_available_purchase_items_for_fifo, get_category_by_id,
     get_lost_inventory_item_by_id, get_product_by_id, get_purchase_item_by_id,
     get_purchase_order_by_id, get_purchase_return_by_id, get_shelf_by_id,
@@ -514,6 +515,52 @@ def validate_allocations_complete(*, product_name: str, allocated: int, required
                 f"{required} are needed. Remove {allocated - required} units of allocation."
             )
         })
+
+
+def auto_fill_consumption_allocations(*, product: Product, required: int, existing: list[dict]) -> list[dict]:
+    """
+    Auto-allocation at confirm time for every stock-OUTFLOW (sale, purchase
+    return to supplier, lost inventory) — fills only the gap between what
+    the user already allocated (`existing`, [{"shelf": Shelf, "quantity": int}])
+    and `required`, using compute_auto_shelf_allocation (largest shelf first,
+    never touching shelves the user already picked). Returns ONLY the newly
+    added allocations, same shape as `existing`; [] when nothing is missing.
+
+    Raises the standard shelf_allocations ValidationError when shelves can't
+    cover the gap, so the caller's atomic block rolls back with nothing
+    persisted. The computation is advisory/unlocked — the caller's
+    validate_shelf_consumption re-checks under select_for_update afterwards,
+    so a stale suggestion can never be committed.
+    """
+    from rest_framework.exceptions import ValidationError
+
+    remaining = required - sum(a["quantity"] for a in existing)
+    if remaining <= 0:
+        return []
+
+    result = compute_auto_shelf_allocation(
+        product_id=product.pk, quantity=remaining,
+        exclude_shelf_ids=[a["shelf"].pk for a in existing],
+    )
+    if result["shortfall"] > 0:
+        raise ValidationError({
+            "shelf_allocations": (
+                f"Not enough shelf stock to auto-allocate '{product.name}': {remaining} more "
+                f"unit(s) needed, but the other shelves hold only {remaining - result['shortfall']}. "
+                f"Put stock onto shelves or allocate manually."
+            )
+        })
+
+    shelves = Shelf.objects.in_bulk([a["shelf_id"] for a in result["allocations"]])
+    return [{"shelf": shelves[a["shelf_id"]], "quantity": a["quantity"]} for a in result["allocations"]]
+
+
+def summarize_auto_allocations(*, product: Product, added: list[dict]) -> list[dict]:
+    """Flat, JSON-safe description of auto-added allocations, surfaced to the UI."""
+    return [
+        {"product_name": product.name, "shelf_name": a["shelf"].name, "quantity": a["quantity"]}
+        for a in added
+    ]
 
 
 @transaction.atomic
@@ -1568,8 +1615,21 @@ def accept_purchase_return(*, return_id: int, user) -> PurchaseReturn:
     # Every item must be fully allocated to shelves (which shelf the
     # returned-to-supplier stock is physically pulled from) before we touch
     # stock, and each selected shelf must actually hold enough right now.
+    auto_allocated = []
     for return_item in return_items:
         product = return_item.purchase_item.product
+        added = auto_fill_consumption_allocations(
+            product=product, required=return_item.quantity,
+            existing=[{"shelf": a.shelf, "quantity": a.quantity} for a in return_item.shelf_allocations.all()],
+        )
+        if added:
+            PurchaseReturnItemShelfAllocation.objects.bulk_create([
+                PurchaseReturnItemShelfAllocation(return_item=return_item, shelf=a["shelf"], quantity=a["quantity"])
+                for a in added
+            ])
+            # Drop the stale prefetch so every later read sees the new rows.
+            getattr(return_item, "_prefetched_objects_cache", {}).pop("shelf_allocations", None)
+            auto_allocated += summarize_auto_allocations(product=product, added=added)
         validate_allocations_complete(
             product_name=product.name,
             allocated=return_item.allocated_quantity,
@@ -1701,6 +1761,7 @@ def accept_purchase_return(*, return_id: int, user) -> PurchaseReturn:
         user=user,
     )
 
+    return_record.auto_allocated_shelves = auto_allocated
     return return_record
 
 
@@ -1822,6 +1883,7 @@ def create_lost_inventory_record(*, items: list[dict], note: str = "", user) -> 
     )
 
     total_lost_amount = Decimal("0")
+    auto_allocated = []
 
     # Sorted by product_id (mirrors confirm_invoice) so two concurrent lost-
     # inventory creates touching overlapping shelves always lock in the same
@@ -1834,6 +1896,12 @@ def create_lost_inventory_record(*, items: list[dict], note: str = "", user) -> 
             {"shelf": get_shelf_by_id(a["shelf_id"]), "quantity": a["quantity"]}
             for a in item_data.get("shelf_allocations", [])
         ]
+        added = auto_fill_consumption_allocations(
+            product=product, required=quantity, existing=shelf_allocations,
+        )
+        if added:
+            shelf_allocations = shelf_allocations + added
+            auto_allocated += summarize_auto_allocations(product=product, added=added)
         validate_allocations_complete(
             product_name=product.name,
             allocated=sum(a["quantity"] for a in shelf_allocations),
@@ -1883,6 +1951,7 @@ def create_lost_inventory_record(*, items: list[dict], note: str = "", user) -> 
     from cash_flow.services import sync_lost_inventory_created
     sync_lost_inventory_created(amount=total_lost_amount, user=user)
 
+    record.auto_allocated_shelves = auto_allocated
     return record
 
 

@@ -647,7 +647,9 @@ class PurchaseReturnAcceptView(APIView):
 
     def post(self, request, pk):
         obj = accept_purchase_return(return_id=pk, user=request.user)
-        return Response(PurchaseReturnReadSerializer(obj).data, status=status.HTTP_200_OK)
+        data = PurchaseReturnReadSerializer(obj).data
+        data["auto_allocated_shelves"] = getattr(obj, "auto_allocated_shelves", [])
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class PurchaseReturnRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
@@ -972,7 +974,9 @@ class LostInventoryListCreateView(generics.ListCreateAPIView):
             note=d.get("note", ""),
             user=request.user,
         )
-        return Response(LostInventoryReadSerializer(obj).data, status=status.HTTP_201_CREATED)
+        data = LostInventoryReadSerializer(obj).data
+        data["auto_allocated_shelves"] = getattr(obj, "auto_allocated_shelves", [])
+        return Response(data, status=status.HTTP_201_CREATED)
 
 
 class LostInventoryRetrieveView(generics.RetrieveAPIView):

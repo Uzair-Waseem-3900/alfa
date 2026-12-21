@@ -594,7 +594,9 @@ class LostInventoryItemWriteSerializer(serializers.Serializer):
     product_id        = serializers.IntegerField()
     quantity          = serializers.IntegerField(min_value=1)
     reason            = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
-    shelf_allocations = ShelfAllocationInputSerializer(many=True)
+    # Optional — whatever isn't allocated is auto-allocated from shelves
+    # holding stock (largest first) at submit time.
+    shelf_allocations = ShelfAllocationInputSerializer(many=True, required=False, default=list)
 
 
 class LostInventoryCreateSerializer(serializers.Serializer):

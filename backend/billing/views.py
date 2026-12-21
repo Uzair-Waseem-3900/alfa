@@ -357,7 +357,11 @@ class InvoiceConfirmView(generics.UpdateAPIView):
 
     def post(self, request, *args, **kwargs):
         invoice = confirm_invoice(invoice_id=self.kwargs["pk"], user=request.user)
-        return Response(InvoiceReadSerializer(invoice, context={"request": request}).data, status=status.HTTP_200_OK)
+        data = InvoiceReadSerializer(invoice, context={"request": request}).data
+        # Shelves the system auto-picked for lines the user hadn't allocated —
+        # shown to the user in the success toast.
+        data["auto_allocated_shelves"] = getattr(invoice, "auto_allocated_shelves", [])
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class InvoiceSettleView(generics.UpdateAPIView):

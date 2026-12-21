@@ -31,6 +31,9 @@ import { extractErrorMessage } from '../../utils/errorMessage';
  *        network call (same precedent as `onSearchShelves`), one of
  *        `purchasesApi.shelves.autoAllocate` / `billingApi.shelves.autoAllocate` depending on
  *        which app's endpoint the page belongs to. When omitted, no Auto-Allocate button is shown.
+ * remainingHint: optional text appended to the "N of M remaining" line — used by outflow pages
+ *        to tell the user the remainder is auto-allocated on confirm, so an incomplete
+ *        allocation reads as fine rather than as an error.
  */
 const ShelfAllocationEditor = ({
     value = [],
@@ -42,6 +45,7 @@ const ShelfAllocationEditor = ({
     disabled = false,
     productId,
     autoAllocateApi,
+    remainingHint = '',
 }) => {
     const { toast } = useToast();
     const [autoAllocating, setAutoAllocating] = useState(false);
@@ -208,7 +212,7 @@ const ShelfAllocationEditor = ({
                     {remaining === 0
                         ? `Fully allocated (${allocatedTotal}/${requiredQuantity})`
                         : remaining > 0
-                            ? `${remaining} of ${requiredQuantity} remaining to allocate`
+                            ? `${remaining} of ${requiredQuantity} remaining to allocate${remainingHint}`
                             : `Over-allocated by ${-remaining}`}
                 </span>
             </div>

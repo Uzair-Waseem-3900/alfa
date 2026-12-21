@@ -26,6 +26,7 @@ import PurchaseOrderFormModal from '../../components/purchases/PurchaseOrderForm
 import ShelfAllocationEditor from '../../components/shared/ShelfAllocationEditor';
 import { useToast } from '../../context/ToastContext';
 import { extractErrorMessage } from '../../utils/errorMessage';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 
 const PurchaseOrderDetailPage = () => {
     const { id } = useParams();
@@ -237,8 +238,9 @@ const PurchaseOrderDetailPage = () => {
         if (!returnToAccept) return;
         setAcceptingReturn(true);
         try {
-            await purchasesApi.returns.accept(returnToAccept);
-            toast.success('Return accepted');
+            const accepted = await purchasesApi.returns.accept(returnToAccept);
+            const autoNote = describeAutoAllocatedShelves(accepted?.auto_allocated_shelves);
+            toast.success(autoNote ? `Return accepted. ${autoNote}` : 'Return accepted');
             await fetchData();
         } catch (error) {
             console.error('Failed to accept return:', error);
@@ -253,8 +255,9 @@ const PurchaseOrderDetailPage = () => {
         setConfirmError('');
         setConfirmingOrder(true);
         try {
-            await purchasesApi.orders.confirm(id);
-            toast.success('Order confirmed');
+            const confirmed = await purchasesApi.orders.confirm(id);
+            const autoNote = describeAutoAllocatedShelves(confirmed?.auto_allocated_shelves, 'in');
+            toast.success(autoNote ? `Order confirmed. ${autoNote}` : 'Order confirmed');
             await fetchData();
             setConfirmOrderOpen(false);
         } catch (error) {
@@ -272,10 +275,12 @@ const PurchaseOrderDetailPage = () => {
         .filter((a) => a.shelf_id && a.quantity)
         .map((a) => ({ shelf_id: parseInt(a.shelf_id, 10), quantity: parseInt(a.quantity, 10) }));
 
-    const allItemsFullyAllocated = (order?.items || []).every((item) => {
+    // Under-allocation is fine (the default shelf takes the rest on confirm);
+    // only over-allocation blocks saving.
+    const noItemOverAllocated = (order?.items || []).every((item) => {
         const total = (allocationDrafts[item.id] || [])
             .reduce((sum, a) => sum + (parseInt(a.quantity, 10) || 0), 0);
-        return total === item.quantity;
+        return total <= item.quantity;
     });
 
     // One click saves every item's rows. Sequential, not Promise.all — each
@@ -574,13 +579,15 @@ const PurchaseOrderDetailPage = () => {
                                 size="sm"
                                 onClick={handleSaveAllAllocations}
                                 loading={savingAllAllocations}
-                                disabled={!allItemsFullyAllocated || savingAllocationFor !== null}
+                                disabled={!noItemOverAllocated || savingAllocationFor !== null}
                             >
                                 Save All Allocations
                             </Button>
                         </div>
                         <p className="text-sm text-neutral-500 mb-4">
-                            Allocate each item's full quantity to shelves before confirming this order.
+                            Optional — choose the shelf for each item, or leave it. When you confirm the order, any
+                            quantity not yet put on a shelf goes to the default shelf (set on the Shelves page);
+                            shelves you already picked are kept. If no default shelf is set, the confirm is rejected.
                         </p>
                         <div className="space-y-6">
                             {order.items?.map((item) => (
@@ -597,6 +604,7 @@ const PurchaseOrderDetailPage = () => {
                                         onSearchShelves={searchShelvesForPutAway}
                                         requiredQuantity={item.quantity}
                                         mode="putaway"
+                                        remainingHint=" — the rest goes to the default shelf on confirm"
                                         disabled={savingAllocationFor === item.id || savingAllAllocations}
                                     />
                                     <div className="flex justify-end mt-3">
@@ -787,7 +795,7 @@ const PurchaseOrderDetailPage = () => {
                 onClose={() => setConfirmOrderOpen(false)}
                 onConfirm={confirmOrderAction}
                 title="Confirm Order"
-                message="Are you sure you want to confirm this order? Stock will be reserved and it can no longer be edited."
+                message="Are you sure you want to confirm this order? Stock will be reserved and it can no longer be edited. Any quantity you haven't put on a shelf goes to the default shelf (set on the Shelves page); shelves you already picked are kept."
                 confirmText="Confirm Order"
                 variant="primary"
                 loading={confirmingOrder}

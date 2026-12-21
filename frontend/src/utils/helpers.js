@@ -57,11 +57,14 @@ export const creditScoreColorClass = (tier) => {
 // outflow (invoice confirm, purchase-return accept, lost inventory) was
 // submitted without a complete shelf allocation. rows =
 // [{ product_name, shelf_name, quantity }]; '' when nothing was auto-allocated.
-export const describeAutoAllocatedShelves = (rows) => {
+// direction 'out' (default): stock left those shelves ("10 from Shelf A");
+// 'in': stock was put away on them ("10 on Shelf A").
+export const describeAutoAllocatedShelves = (rows, direction = 'out') => {
     if (!rows || rows.length === 0) return '';
+    const preposition = direction === 'in' ? 'on' : 'from';
     const byProduct = new Map();
     rows.forEach((r) => {
-        byProduct.set(r.product_name, [...(byProduct.get(r.product_name) || []), `${r.quantity} from ${r.shelf_name}`]);
+        byProduct.set(r.product_name, [...(byProduct.get(r.product_name) || []), `${r.quantity} ${preposition} ${r.shelf_name}`]);
     });
     const parts = [...byProduct].map(([name, picks]) => `${name}: ${picks.join(', ')}`);
     const extra = parts.length > 3 ? ` (+${parts.length - 3} more item(s) — see the shelf allocation details)` : '';

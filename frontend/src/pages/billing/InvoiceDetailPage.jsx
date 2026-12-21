@@ -66,7 +66,7 @@ const CONFIRM_CONFIG = {
     },
     acceptReturn: {
         title: 'Accept Return',
-        message: "Accepting this return will restore stock and reduce the customer's outstanding credit accordingly.",
+        message: "Accepting this return will restore stock and reduce the customer's outstanding credit accordingly. Any quantity not yet put on a shelf goes to the default shelf (set on the Shelves page); shelves already picked are kept.",
         confirmText: 'Accept Return',
         variant: 'primary',
     },
@@ -443,19 +443,16 @@ const InvoiceDetailPage = () => {
     const handleAcceptReturn = async (returnId) => {
         setActionLoading(true);
         try {
-            await billingApi.returns.accept(returnId);
+            const accepted = await billingApi.returns.accept(returnId);
             setConfirmAction(null);
-            toast.success('Return accepted.');
+            const autoNote = describeAutoAllocatedShelves(accepted?.auto_allocated_shelves, 'in');
+            toast.success(autoNote ? `Return accepted. ${autoNote}` : 'Return accepted.');
             await Promise.all([fetchInvoiceCore(), refetchReturns()]);
         } catch (error) {
             console.error('Failed to accept return:', error);
-            // Shelf put-away can only be edited on the return's own detail
-            // page (ReturnList here is a compact summary widget with no
-            // room for the allocator UI), so point the user there when
-            // acceptance is blocked on incomplete allocations.
-            toast.error(
-                `${extractErrorMessage(error, 'Failed to accept return.')} Open the return's detail page to allocate shelves.`
-            );
+            // Un-allocated quantity goes to the default shelf automatically; the
+            // backend error (e.g. "No default shelf is set…") already says what to do.
+            toast.error(extractErrorMessage(error, 'Failed to accept return.'));
         } finally {
             setActionLoading(false);
         }

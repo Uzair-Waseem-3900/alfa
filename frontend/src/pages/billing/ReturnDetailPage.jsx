@@ -11,6 +11,7 @@ import { billingApi } from '../../services/billingApi';
 import { purchasesApi } from '../../services/purchasesApi';
 import { api } from '../../utils/api';
 import { extractErrorMessage } from '../../utils/errorMessage';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
@@ -134,10 +135,12 @@ const ReturnDetailPage = () => {
         .filter((a) => a.shelf_id !== '' && a.quantity !== '')
         .map((a) => ({ shelf_id: parseInt(a.shelf_id, 10), quantity: parseInt(a.quantity, 10) }));
 
-    const allItemsFullyAllocated = (returnItem?.items || []).every((item) => {
+    // Under-allocation is fine (the default shelf takes the rest on accept);
+    // only over-allocation blocks saving.
+    const noItemOverAllocated = (returnItem?.items || []).every((item) => {
         const total = (shelfState[item.id]?.allocations || [])
             .reduce((sum, a) => sum + (parseInt(a.quantity, 10) || 0), 0);
-        return total === item.quantity;
+        return total <= item.quantity;
     });
 
     // One click saves every item's rows. Sequential, not Promise.all — each
@@ -199,9 +202,10 @@ const ReturnDetailPage = () => {
     const handleAcceptReturn = async () => {
         setAcceptLoading(true);
         try {
-            await billingApi.returns.accept(returnId);
+            const accepted = await billingApi.returns.accept(returnId);
             setShowAcceptConfirm(false);
-            toast.success('Return accepted successfully.');
+            const autoNote = describeAutoAllocatedShelves(accepted?.auto_allocated_shelves, 'in');
+            toast.success(autoNote ? `Return accepted successfully. ${autoNote}` : 'Return accepted successfully.');
             await fetchReturnDetails({ silent: true });
         } catch (error) {
             console.error('Failed to accept return:', error);
@@ -487,7 +491,7 @@ const ReturnDetailPage = () => {
                                 onClick={handleSaveAllAllocations}
                                 loading={bulkSaving}
                                 disabled={
-                                    !allItemsFullyAllocated
+                                    !noItemOverAllocated
                                     || Object.values(shelfState).some((s) => s.saving)
                                 }
                             >
@@ -497,6 +501,12 @@ const ReturnDetailPage = () => {
                     </div>
                     {returnItem.status === 'pending' ? (
                         <div className="space-y-4">
+                            <p className="text-sm text-neutral-500">
+                                Optional — choose the shelf for each returned item, or leave it. When you accept the
+                                return, any quantity not yet put on a shelf goes to the default shelf (set on the
+                                Shelves page); shelves you already picked are kept. If no default shelf is set, the
+                                accept is rejected.
+                            </p>
                             {returnItem.items.map((item) => {
                                 const state = shelfState[item.id] || { allocations: [], saving: false, error: '' };
                                 return (
@@ -518,6 +528,7 @@ const ReturnDetailPage = () => {
                                             onSearchShelves={searchShelvesForPutAway}
                                             requiredQuantity={item.quantity}
                                             mode="putaway"
+                                            remainingHint=" — the rest goes to the default shelf on accept"
                                             disabled={state.saving || bulkSaving}
                                         />
                                         {state.error && (
@@ -640,7 +651,7 @@ const ReturnDetailPage = () => {
                 onClose={() => setShowAcceptConfirm(false)}
                 onConfirm={handleAcceptReturn}
                 title="Accept Return"
-                message={`Accept return ${returnItem.reference_number}? This restores inventory and credits the customer's balance. This action cannot be undone.`}
+                message={`Accept return ${returnItem.reference_number}? This restores inventory and credits the customer's balance. This action cannot be undone. Any quantity you haven't put on a shelf goes to the default shelf (set on the Shelves page); shelves you already picked are kept.`}
                 confirmText="Accept Return"
                 variant="primary"
                 loading={acceptLoading}

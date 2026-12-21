@@ -61,7 +61,7 @@ from .services import (
     create_purchase_order, create_purchase_return, create_shelf,
     create_supplier, create_supplier_payment, delete_category,
     delete_product, delete_purchase_order, delete_shelf, delete_supplier,
-    delete_supplier_payment, mark_lost_inventory_found, move_shelf_stock,
+    delete_supplier_payment, mark_lost_inventory_found, move_shelf_stock, set_default_shelf,
     set_purchase_item_shelf_allocations,
     set_purchase_return_item_shelf_allocations, update_category,
     update_product, update_purchase_order_items,
@@ -172,6 +172,15 @@ class ShelfRetrieveUpdateDestroyView(ReadWriteSerializerMixin, generics.Retrieve
     def destroy(self, request, *args, **kwargs):
         delete_shelf(pk=self.kwargs["pk"], user=request.user)
         return Response({"detail": "Shelf deleted."}, status=status.HTTP_200_OK)
+
+
+class ShelfSetDefaultView(APIView):
+    """POST /purchases/shelves/<pk>/set-default/ — make this the default shelf for stock inflows."""
+    permission_classes = [IsAdminOrSuperuser]
+
+    def post(self, request, pk):
+        shelf = set_default_shelf(pk=pk, user=request.user)
+        return Response(ShelfReadSerializer(shelf).data)
 
 
 class ShelfStockListView(generics.ListAPIView):
@@ -455,7 +464,9 @@ class PurchaseOrderConfirmView(APIView):
 
     def post(self, request, pk):
         obj = confirm_purchase_order(order_id=pk, user=request.user)
-        return Response(PurchaseOrderReadSerializer(obj).data, status=status.HTTP_200_OK)
+        data = PurchaseOrderReadSerializer(obj).data
+        data["auto_allocated_shelves"] = getattr(obj, "auto_allocated_shelves", [])
+        return Response(data, status=status.HTTP_200_OK)
 
 
 # ---------------------------------------------------------------------------
@@ -1031,7 +1042,9 @@ class MarkLostInventoryFoundView(APIView):
             ],
             user=request.user,
         )
-        return Response(LostInventoryItemReadSerializer(item).data)
+        data = LostInventoryItemReadSerializer(item).data
+        data["auto_allocated_shelves"] = getattr(item, "auto_allocated_shelves", [])
+        return Response(data)
 
 
 # ---------------------------------------------------------------------------

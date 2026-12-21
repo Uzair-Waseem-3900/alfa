@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { purchasesApi } from '../../services/purchasesApi';
 import { extractErrorMessage } from '../../utils/errorMessage';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 import Table from '../../components/ui/Table';
 import Button from '../../components/ui/Button';
 import BackLink from '../../components/ui/BackLink';
@@ -74,9 +75,10 @@ const AllReturnsPage = () => {
         if (!acceptTarget) return;
         setAcceptLoading(true);
         try {
-            await purchasesApi.returns.accept(acceptTarget);
+            const accepted = await purchasesApi.returns.accept(acceptTarget);
             fetchAllReturns();
-            toast.success('Return accepted.');
+            const autoNote = describeAutoAllocatedShelves(accepted?.auto_allocated_shelves);
+            toast.success(autoNote ? `Return accepted. ${autoNote}` : 'Return accepted.');
             setAcceptTarget(null);
         } catch (error) {
             console.error('Failed to accept return:', error);
@@ -274,7 +276,7 @@ const AllReturnsPage = () => {
                 onClose={() => setAcceptTarget(null)}
                 onConfirm={handleAcceptReturn}
                 title="Accept Return"
-                message="Are you sure you want to accept this return? This action cannot be undone."
+                message="Are you sure you want to accept this return? This action cannot be undone. Any item without a complete shelf allocation will be auto-allocated from the shelves holding the most stock; shelves already picked are kept."
                 confirmText="Accept"
                 variant="primary"
                 loading={acceptLoading}

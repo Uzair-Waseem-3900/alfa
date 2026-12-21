@@ -552,7 +552,9 @@ class ReturnAcceptView(generics.UpdateAPIView):
 
     def post(self, request, *args, **kwargs):
         return_record = accept_return(return_id=self.kwargs["pk"], user=request.user)
-        return Response(ReturnReadSerializer(return_record, context={"request": request}).data, status=status.HTTP_200_OK)
+        data = ReturnReadSerializer(return_record, context={"request": request}).data
+        data["auto_allocated_shelves"] = getattr(return_record, "auto_allocated_shelves", [])
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class ReturnRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):

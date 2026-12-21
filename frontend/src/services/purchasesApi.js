@@ -22,6 +22,8 @@ export const purchasesApi = {
         getById: (id) => api.get(`/shelves/${id}/`),
         create: (data) => api.post('/shelves/', data),
         update: (id, data) => api.patch(`/shelves/${id}/`, data),
+        // Makes this shelf THE default for stock inflows (un-sets the previous one).
+        setDefault: (id) => api.post(`/shelves/${id}/set-default/`),
         delete: (id) => api.delete(`/shelves/${id}/`),
         // Products + quantities currently physically on one shelf.
         getStock: (shelfId, params = {}) => {

@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { extractErrorMessage } from '../../utils/errorMessage';
 import { purchasesApi } from '../../services/purchasesApi';
+import { describeAutoAllocatedShelves } from '../../utils/helpers';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
@@ -37,7 +38,9 @@ const MarkFoundModal = ({ item, onClose, onSuccess }) => {
 
     const allocatedTotal = shelfAllocations.reduce((sum, a) => sum + (parseInt(a.quantity, 10) || 0), 0);
     const qtyNum = parseInt(quantity, 10) || 0;
-    const allocationMismatch = allocatedTotal !== qtyNum;
+    // Under-allocation is fine — the backend puts the rest on the default shelf.
+    // Only OVER-allocation can never be valid.
+    const allocationMismatch = allocatedTotal > qtyNum;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -51,13 +54,13 @@ const MarkFoundModal = ({ item, onClose, onSuccess }) => {
             return;
         }
         if (allocationMismatch) {
-            setError('Shelf allocations must sum exactly to the quantity found.');
+            setError('Shelf allocations exceed the quantity found. Reduce the allocation.');
             return;
         }
         setError('');
         setLoading(true);
         try {
-            await purchasesApi.lostInventory.markFound(
+            const result = await purchasesApi.lostInventory.markFound(
                 item.id,
                 qty,
                 shelfAllocations.map((a) => ({
@@ -65,7 +68,7 @@ const MarkFoundModal = ({ item, onClose, onSuccess }) => {
                     quantity: parseInt(a.quantity, 10),
                 })),
             );
-            onSuccess();
+            onSuccess(result);
         } catch (err) {
             const data = err.response?.data;
             if (data && typeof data === 'object') {
@@ -133,14 +136,18 @@ const MarkFoundModal = ({ item, onClose, onSuccess }) => {
 
                     <div>
                         <label className="block text-sm font-medium text-neutral-700 mb-1.5">
-                            Shelf Allocation (where the found stock is placed)
+                            Shelf Allocation (where the found stock is placed) — optional
                         </label>
+                        <p className="text-xs text-neutral-500 mb-2">
+                            Any quantity you don't put on a shelf goes to the default shelf (set on the Shelves page).
+                        </p>
                         <ShelfAllocationEditor
                             mode="putaway"
                             value={shelfAllocations}
                             onChange={setShelfAllocations}
                             onSearchShelves={searchShelvesForPutAway}
                             requiredQuantity={qtyNum}
+                            remainingHint=" — the rest goes to the default shelf"
                         />
                     </div>
 
@@ -203,11 +210,12 @@ const LostInventoryDetailPage = () => {
         fetchRecord();
     }, [recordId]);
 
-    const handleMarkFoundSuccess = async () => {
+    const handleMarkFoundSuccess = async (result) => {
         const itemName = modalItem?.product_name;
         setModalItem(null);
         await fetchRecord({ silent: true });
-        toast.success(`Stock restored for "${itemName}"`);
+        const autoNote = describeAutoAllocatedShelves(result?.auto_allocated_shelves, 'in');
+        toast.success(autoNote ? `Stock restored for "${itemName}". ${autoNote}` : `Stock restored for "${itemName}"`);
     };
 
     // ── guards ────────────────────────────────────────────────────────────────

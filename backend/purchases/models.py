@@ -68,11 +68,21 @@ class Category(AuditMixin):
 class Shelf(AuditMixin):
     name        = models.CharField(max_length=255, unique=True)
     description = models.TextField(blank=True, default="")
+    # The shelf every stock INFLOW (purchase confirm, customer-return accept,
+    # lost-inventory found) puts un-allocated quantity on. At most one shelf
+    # at a time — enforced by the partial unique constraint below.
+    is_default  = models.BooleanField(default=False)
 
     class Meta:
         verbose_name        = "Shelf"
         verbose_name_plural = "Shelves"
         ordering            = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"], condition=models.Q(is_default=True),
+                name="uniq_single_default_shelf",
+            ),
+        ]
 
     def __str__(self):
         return self.name

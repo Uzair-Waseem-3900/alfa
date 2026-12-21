@@ -75,19 +75,36 @@ const ShelvesPage = () => {
         {
             key: 'is_deleted',
             label: 'Status',
-            width: '110px',
-            render: (value) => (
-                <Badge variant={value ? 'error' : 'success'}>
-                    {value ? 'Deleted' : 'Active'}
-                </Badge>
+            width: '170px',
+            render: (value, row) => (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                    <Badge variant={value ? 'error' : 'success'}>
+                        {value ? 'Deleted' : 'Active'}
+                    </Badge>
+                    {row.is_default && !value && (
+                        <Badge variant="info" title="Incoming stock with no shelf chosen goes here">Default</Badge>
+                    )}
+                </div>
             ),
         },
         {
             key: 'actions',
             label: 'Actions',
-            width: '100px',
+            width: '170px',
             render: (_, row) => isAdmin && !row.is_deleted && (
                 <div className="flex items-center gap-1">
+                    {!row.is_default && (
+                        <button
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handleSetDefault(row);
+                            }}
+                            title="Set as the default shelf for incoming stock"
+                            className="px-2 py-1 text-xs font-medium rounded-lg text-primary-700 hover:bg-primary-50 transition-colors"
+                        >
+                            Set default
+                        </button>
+                    )}
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
@@ -136,6 +153,18 @@ const ShelvesPage = () => {
         }
     };
 
+    // The default shelf receives any incoming stock (purchase confirm,
+    // customer return accept, lost-inventory found) that has no shelf chosen.
+    const handleSetDefault = async (shelf) => {
+        try {
+            await purchasesApi.shelves.setDefault(shelf.id);
+            toast.success(`"${shelf.name}" is now the default shelf for incoming stock.`);
+            refetch();
+        } catch (err) {
+            toast.error(extractErrorMessage(err, 'Failed to set default shelf.'));
+        }
+    };
+
     const handleDelete = async (id) => {
         setDeleteLoading(true);
         try {
@@ -179,7 +208,10 @@ const ShelvesPage = () => {
                     </div>
                     <div>
                         <h1 className="text-2xl sm:text-3xl font-bold text-neutral-900">Shelves</h1>
-                        <p className="text-neutral-500 mt-0.5 text-sm sm:text-base">Manage product shelves</p>
+                        <p className="text-neutral-500 mt-0.5 text-sm sm:text-base">
+                            Manage product shelves. The <strong>Default</strong> shelf receives incoming stock
+                            (purchase confirm, customer return, found inventory) that has no shelf chosen.
+                        </p>
                     </div>
                 </div>
                 {isAdmin && (

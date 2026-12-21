@@ -343,17 +343,47 @@ def sync_inventory(
 
 def get_default_shelf() -> Shelf:
     """
-    The fallback shelf for flows that don't (yet) collect an explicit shelf
-    choice: the historical backfill, and data-entry opening stock when no
-    shelf is specified. Earliest non-deleted shelf, deterministic. Raises a
-    clear error if no shelf exists yet — the admin needs to create at least
-    one before any stock-moving action can run.
+    The admin-chosen default shelf (Shelf.is_default) — where every stock
+    INFLOW (purchase confirm, customer-return accept, lost-inventory found)
+    and the historical shelf-stock backfill put quantity nobody allocated.
+    Raises a clear error when none is set rather than silently picking one.
     """
     from rest_framework.exceptions import ValidationError
-    shelf = Shelf.objects.order_by("id").first()
+    shelf = Shelf.objects.filter(is_default=True, is_deleted=False).first()
     if shelf is None:
-        raise ValidationError({"shelf": "No shelves exist yet. Create at least one shelf first."})
+        raise ValidationError({
+            "shelf": (
+                "No default shelf is set. Open Shelves and mark one shelf as the default "
+                "(used for incoming stock you haven't assigned a shelf), or allocate shelves manually."
+            )
+        })
     return shelf
+
+
+def auto_fill_putaway_allocations(*, required: int, existing: list[dict]) -> list[dict]:
+    """
+    Auto-allocation at confirm time for every stock INFLOW. Any shelf is
+    valid for put-away, so there's nothing to compute: the gap between what
+    the user already allocated (`existing`, [{"shelf": Shelf, "quantity": int}])
+    and `required` goes onto the default shelf. Returns the added
+    allocation(s) (0 or 1 entries); raises the clear "no default shelf"
+    error only when there is actually a gap to fill.
+    """
+    remaining = required - sum(a["quantity"] for a in existing)
+    if remaining <= 0:
+        return []
+    return [{"shelf": get_default_shelf(), "quantity": remaining}]
+
+
+def add_allocation_row(*, model, parent_field: str, parent, shelf: Shelf, quantity: int) -> None:
+    """Persist one auto-added allocation row; if the user already has a row
+    for this shelf, top it up instead (the (parent, shelf) pair is unique)."""
+    row = model.objects.filter(**{parent_field: parent, "shelf": shelf}).first()
+    if row is not None:
+        row.quantity += quantity
+        row.save(update_fields=["quantity"])
+    else:
+        model.objects.create(**{parent_field: parent, "shelf": shelf, "quantity": quantity})
 
 
 def apply_shelf_delta(*, shelf: Shelf, product: Product, delta: int, reason: str, reference: str = "", user=None) -> None:
@@ -628,7 +658,33 @@ def delete_category(*, pk: int, user) -> None:
 # ---------------------------------------------------------------------------
 
 def create_shelf(*, name: str, description: str = "", user) -> Shelf:
-    return Shelf.objects.create(name=name, description=description, created_by=user, updated_by=user)
+    # The very first live shelf becomes the default automatically, so a
+    # fresh setup never hits the "no default shelf" error on its first inflow.
+    is_first = not Shelf.objects.filter(is_deleted=False).exists()
+    return Shelf.objects.create(
+        name=name, description=description, is_default=is_first,
+        created_by=user, updated_by=user,
+    )
+
+
+@transaction.atomic
+def set_default_shelf(*, pk: int, user) -> Shelf:
+    """Makes one shelf THE default for stock inflows (un-sets the previous one)."""
+    from django.db import IntegrityError
+    from rest_framework.exceptions import ValidationError
+    shelf = get_shelf_by_id(pk)
+    if shelf.is_default:
+        return shelf
+    try:
+        with transaction.atomic():
+            Shelf.objects.filter(is_default=True).update(is_default=False)
+            shelf.is_default = True
+            shelf.updated_by = user
+            shelf.save(update_fields=["is_default", "updated_by", "updated_at"])
+    except IntegrityError:
+        # Two admins switching the default at the same instant.
+        raise ValidationError({"shelf": "The default shelf was changed by someone else. Please retry."})
+    return shelf
 
 
 def update_shelf(*, pk: int, name: str = None, description: str = None, user) -> Shelf:
@@ -654,6 +710,10 @@ def delete_shelf(*, pk: int, user) -> None:
     """
     from rest_framework.exceptions import ValidationError
     shelf = get_shelf_by_id(pk)
+    if shelf.is_default:
+        raise ValidationError({
+            "shelf": "Cannot delete the default shelf. Set another shelf as the default first."
+        })
     if ShelfStock.objects.select_for_update().filter(shelf=shelf, quantity__gt=0).exists():
         raise ValidationError({"shelf": "Cannot delete a shelf that still holds stock. Move its stock first."})
     _soft_delete(shelf, user)
@@ -1170,7 +1230,8 @@ def delete_purchase_order(*, order_id: int, user) -> None:
 def confirm_purchase_order(*, order_id: int, user) -> PurchaseOrder:
     """
     Confirms a DRAFT PurchaseOrder:
-    1. Every item must already be fully allocated to shelves (put-away plan)
+    1. Every item must be fully allocated to shelves (put-away plan) — any
+       quantity the user hasn't allocated goes onto the default shelf
     2. Recalculates all totals from line items
     3. Sets remaining_quantity = quantity on each item (FIFO ready)
     4. Adds to inventory (global) AND to ShelfStock per the item's allocations
@@ -1195,7 +1256,23 @@ def confirm_purchase_order(*, order_id: int, user) -> PurchaseOrder:
 
     # Every item must be fully put away before we touch stock — a purchase
     # order confirms exactly once, so this is the only allocation gate.
+    # Whatever the user hasn't allocated goes onto the default shelf first
+    # (gap only — manual rows are never touched).
+    auto_allocated = []
     for item in items:
+        added = auto_fill_putaway_allocations(
+            required=item.quantity,
+            existing=[{"shelf": a.shelf, "quantity": a.quantity} for a in item.shelf_allocations.all()],
+        )
+        for a in added:
+            add_allocation_row(
+                model=PurchaseItemShelfAllocation, parent_field="purchase_item",
+                parent=item, shelf=a["shelf"], quantity=a["quantity"],
+            )
+        if added:
+            # Drop the stale prefetch so every later read sees the new rows.
+            getattr(item, "_prefetched_objects_cache", {}).pop("shelf_allocations", None)
+            auto_allocated += summarize_auto_allocations(product=item.product, added=added)
         validate_allocations_complete(
             product_name=item.product.name,
             allocated=item.allocated_quantity,
@@ -1270,6 +1347,7 @@ def confirm_purchase_order(*, order_id: int, user) -> PurchaseOrder:
         user=user,
     )
 
+    order.auto_allocated_shelves = auto_allocated
     return order
 
 
@@ -1984,6 +2062,11 @@ def mark_lost_inventory_found(*, lost_item_id: int, quantity: int, shelf_allocat
         {"shelf": get_shelf_by_id(a["shelf_id"]), "quantity": a["quantity"]}
         for a in (shelf_allocations or [])
     ]
+    # Un-allocated remainder goes onto the default shelf (gap only).
+    added = auto_fill_putaway_allocations(required=quantity, existing=resolved_allocations)
+    if added:
+        resolved_allocations = resolved_allocations + added
+    auto_allocated = summarize_auto_allocations(product=lost_item.product, added=added)
     validate_allocations_complete(
         product_name=lost_item.product.name,
         allocated=sum(a["quantity"] for a in resolved_allocations),
@@ -2080,4 +2163,5 @@ def mark_lost_inventory_found(*, lost_item_id: int, quantity: int, shelf_allocat
         recovered_by=user,
     )
 
+    lost_item.auto_allocated_shelves = auto_allocated
     return lost_item

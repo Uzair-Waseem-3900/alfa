@@ -52,7 +52,7 @@ class CategoryWriteSerializer(serializers.ModelSerializer):
 class ShelfReadSerializer(AuditReadMixin, serializers.ModelSerializer):
     class Meta:
         model  = Shelf
-        fields = ["id", "name", "description", "created_by", "updated_by", "created_at", "updated_at"]
+        fields = ["id", "name", "description", "is_default", "created_by", "updated_by", "created_at", "updated_at"]
 
 
 class ShelfWriteSerializer(serializers.ModelSerializer):
@@ -628,7 +628,8 @@ class LostInventoryItemReadSerializer(serializers.ModelSerializer):
 
 class MarkLostInventoryFoundSerializer(serializers.Serializer):
     quantity          = serializers.IntegerField(min_value=1)
-    shelf_allocations = ShelfAllocationInputSerializer(many=True)
+    # Optional — whatever isn't allocated goes onto the default shelf.
+    shelf_allocations = ShelfAllocationInputSerializer(many=True, required=False, default=list)
 
 
 class LostInventoryFifoPreviewQuerySerializer(serializers.Serializer):

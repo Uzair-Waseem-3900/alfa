@@ -1901,12 +1901,29 @@ def accept_return(*, return_id: int, user) -> Return:
     # accepts touching overlapping shelves always lock in the same order.
     return_items = sorted(return_record.items.all(), key=lambda ri: ri.invoice_item.product_id)
 
-    from purchases.services import validate_allocations_complete
+    from purchases.services import (
+        add_allocation_row, auto_fill_putaway_allocations,
+        summarize_auto_allocations, validate_allocations_complete,
+    )
 
     # Every returned line must be fully allocated to the shelf(s) it's put
     # away on before we touch stock — any shelf is valid (put-away), no
-    # availability check needed.
+    # availability check needed. Whatever the user hasn't allocated goes
+    # onto the default shelf first (gap only — manual rows are kept).
+    auto_allocated = []
     for return_item in return_items:
+        added = auto_fill_putaway_allocations(
+            required=return_item.quantity,
+            existing=[{"shelf": a.shelf, "quantity": a.quantity} for a in return_item.shelf_allocations.all()],
+        )
+        for a in added:
+            add_allocation_row(
+                model=InvoiceReturnItemShelfAllocation, parent_field="return_item",
+                parent=return_item, shelf=a["shelf"], quantity=a["quantity"],
+            )
+        if added:
+            getattr(return_item, "_prefetched_objects_cache", {}).pop("shelf_allocations", None)
+            auto_allocated += summarize_auto_allocations(product=return_item.invoice_item.product, added=added)
         validate_allocations_complete(
             product_name=return_item.invoice_item.product.name,
             allocated=return_item.allocated_quantity,
@@ -2057,4 +2074,5 @@ def accept_return(*, return_id: int, user) -> Return:
         trigger="return_accepted", reference=return_record.reference_number,
     )
 
+    return_record.auto_allocated_shelves = auto_allocated
     return return_record

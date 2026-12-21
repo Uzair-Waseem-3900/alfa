@@ -8,7 +8,7 @@ from .views import (
     ShelfRetrieveUpdateDestroyView,
     ShelfStockListView,
     CandidateShelvesForProductView,
-    AutoAllocateShelvesView,
+    AutoAllocateShelvesView, ShelfSetDefaultView,
     MoveStockView,
 
     # Supplier
@@ -83,6 +83,7 @@ urlpatterns = [
 
     path("shelves/<int:pk>/",    ShelfRetrieveUpdateDestroyView.as_view(),     name="shelf-detail"),
     path("shelves/<int:pk>/stock/", ShelfStockListView.as_view(),              name="shelf-stock-list"),
+    path("shelves/<int:pk>/set-default/", ShelfSetDefaultView.as_view(),       name="shelf-set-default"),
 
     # -----------------------------------------------------------------------
     # Supplier

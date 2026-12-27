@@ -74,7 +74,6 @@ export const navGroups = [
         key: 'recurringExpenses',
         label: 'Recurring Expenses',
         icon: Repeat,
-        adminOnly: true,
         items: [
             { name: 'Overview', path: '/recurring-expenses', icon: Repeat },
             { name: 'Categories', path: '/recurring-expenses/categories', icon: Tag },
@@ -88,7 +87,6 @@ export const navGroups = [
         key: 'expenses',
         label: 'Expenses',
         icon: Wallet,
-        adminOnly: true,
         items: [
             { name: 'Categories', path: '/expenses/categories', icon: FolderOpen },
             { name: 'All Expenses', path: '/expenses', icon: ClipboardList },

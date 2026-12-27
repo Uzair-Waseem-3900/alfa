@@ -4,7 +4,7 @@ from rest_framework.views import APIView
 
 from payment_methods.mixins import AllocationsListMixin, as_splits as _as_splits
 
-from .permissions import IsAdminOrSuperuser
+from .permissions import IsAdminOrCreateOnly
 from .selectors import (
     get_all_recurring_expense_assignments,
     get_all_recurring_expense_categories,
@@ -52,7 +52,7 @@ from .services import (
 # ---------------------------------------------------------------------------
 
 class RecurringExpenseCategoryListCreateView(generics.ListCreateAPIView):
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def get_serializer_class(self):
         return RecurringExpenseCategoryWriteSerializer if self.request.method == "POST" else RecurringExpenseCategoryReadSerializer
@@ -68,7 +68,7 @@ class RecurringExpenseCategoryListCreateView(generics.ListCreateAPIView):
 
 
 class RecurringExpenseCategoryRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     http_method_names  = ["get", "patch", "delete"]
 
     def get_serializer_class(self):
@@ -96,7 +96,7 @@ class RecurringExpenseListCreateView(generics.ListCreateAPIView):
     """
     Filter params for GET: search, category_id, is_active
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def get_serializer_class(self):
         return RecurringExpenseWriteSerializer if self.request.method == "POST" else RecurringExpenseReadSerializer
@@ -119,7 +119,7 @@ class RecurringExpenseListCreateView(generics.ListCreateAPIView):
 
 
 class RecurringExpenseRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     http_method_names  = ["get", "patch", "delete"]
 
     def get_serializer_class(self):
@@ -152,7 +152,7 @@ class RecurringExpensePendingDuesView(generics.ListAPIView):
     Active templates with no assignment yet for the given period — feeds the
     Post Dues screen.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     serializer_class   = RecurringExpenseReadSerializer
 
     def get_queryset(self):
@@ -171,7 +171,7 @@ class RecurringExpenseAssignmentListCreateView(generics.ListCreateAPIView):
     """
     Filter params for GET: recurring_expense_id, period, category_id, payment_status, search
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def get_serializer_class(self):
         return RecurringExpenseAssignmentCreateSerializer if self.request.method == "POST" else RecurringExpenseAssignmentReadSerializer
@@ -200,7 +200,7 @@ class RecurringExpenseAssignmentBulkCreateView(APIView):
     Assigns every active, not-yet-assigned template for the period (optionally
     scoped to one category). Each is attempted independently.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def post(self, request):
         serializer = RecurringExpenseAssignmentBulkCreateSerializer(data=request.data)
@@ -222,7 +222,7 @@ class RecurringExpenseAssignmentRetrieveDestroyView(generics.RetrieveDestroyAPIV
     posting. Only allowed while it's still fully unpaid (no payments
     recorded); rejected with a 400 otherwise.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     serializer_class   = RecurringExpenseAssignmentReadSerializer
 
     def get_object(self):
@@ -239,7 +239,7 @@ class RecurringExpenseAssignmentRetrieveDestroyView(generics.RetrieveDestroyAPIV
 
 class RecurringExpenseAssignmentPaymentListCreateView(AllocationsListMixin, generics.ListCreateAPIView):
     """Filter params for GET: assignment_id, date_from, date_to"""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     allocations_source_model = "recurring_expenses.recurringexpenseassignmentpayment"
     allocations_context_key  = "recurring_expense_payment_allocations"
 
@@ -265,7 +265,7 @@ class RecurringExpenseAssignmentPaymentListCreateView(AllocationsListMixin, gene
 
 
 class RecurringExpenseAssignmentPaymentRetrieveDestroyView(generics.RetrieveDestroyAPIView):
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     serializer_class   = RecurringExpenseAssignmentPaymentReadSerializer
 
     def get_object(self):
@@ -281,7 +281,7 @@ class RecurringExpenseAssignmentPaymentRetrieveDestroyView(generics.RetrieveDest
 # ---------------------------------------------------------------------------
 
 class RecurringExpenseFlowStatsView(APIView):
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def get(self, request):
         stats = get_recurring_expense_flow_stats()
@@ -290,7 +290,7 @@ class RecurringExpenseFlowStatsView(APIView):
 
 class RecurringExpenseMonthlyStatsListView(generics.ListAPIView):
     """Filter params for GET: is_fully_paid"""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     serializer_class   = RecurringExpenseMonthlyStatsSerializer
 
     def get_queryset(self):
@@ -299,7 +299,7 @@ class RecurringExpenseMonthlyStatsListView(generics.ListAPIView):
 
 class RecurringExpenseMonthlyStatsDetailView(APIView):
     """GET /recurring-expenses/monthly-stats/<period>/ — zeroed if nothing posted yet that month."""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def get(self, request, period):
         data = get_recurring_expense_monthly_stats_by_period(period)

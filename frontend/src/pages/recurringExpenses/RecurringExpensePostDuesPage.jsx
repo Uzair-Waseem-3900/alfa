@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
-import { CalendarCheck2, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { CalendarCheck2, CheckCircle2 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useRecurringExpensePendingDues } from '../../hooks/useRecurringExpenses';
 import { recurringExpensesApi } from '../../services/recurringExpensesApi';
@@ -24,9 +23,7 @@ const fmt = (value) => {
 const currentMonth = () => currentMonthLocal();
 
 const RecurringExpensePostDuesPage = () => {
-    const { user } = useAuth();
     const { toast } = useToast();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const [period, setPeriod] = useState(currentMonth());
     const [categoryId, setCategoryId] = useState('');
@@ -118,18 +115,6 @@ const RecurringExpensePostDuesPage = () => {
             ),
         },
     ];
-
-    if (!isAdmin) {
-        return (
-            <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-14 h-14 rounded-full bg-error-50 flex items-center justify-center mb-4">
-                    <ShieldAlert className="w-7 h-7 text-error-500" />
-                </div>
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2 max-w-sm">Only admins or superusers can post recurring expense dues.</p>
-            </div>
-        );
-    }
 
     return (
         <div className="space-y-6">

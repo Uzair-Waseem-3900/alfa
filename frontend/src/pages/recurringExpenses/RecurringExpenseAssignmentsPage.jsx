@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { CalendarPlus, ClipboardList, SlidersHorizontal, ShieldAlert } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { CalendarPlus, ClipboardList, SlidersHorizontal } from 'lucide-react';
 import { useRecurringExpenseAssignments } from '../../hooks/useRecurringExpenses';
 import { recurringExpensesApi } from '../../services/recurringExpensesApi';
 import Button from '../../components/ui/Button';
@@ -25,10 +24,8 @@ const statusBadge = (status) => {
 };
 
 const RecurringExpenseAssignmentsPage = () => {
-    const { user } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const initialPeriod = location.state?.period;
 
@@ -72,18 +69,6 @@ const RecurringExpenseAssignmentsPage = () => {
         { key: 'amount_pending', label: 'Pending (PKR)', render: (v) => parseFloat(v) > 0 ? <span className="text-warning-700 font-semibold">Rs. {fmt(v)}</span> : <span className="text-neutral-300">Rs. 0.00</span> },
         { key: 'payment_status', label: 'Status', render: (v) => statusBadge(v) },
     ];
-
-    if (!isAdmin) {
-        return (
-            <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-14 h-14 rounded-full bg-error-50 flex items-center justify-center mb-4">
-                    <ShieldAlert className="w-7 h-7 text-error-500" />
-                </div>
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2 max-w-sm">Only admins or superusers can view recurring expense assignments.</p>
-            </div>
-        );
-    }
 
     return (
         <div className="space-y-6">

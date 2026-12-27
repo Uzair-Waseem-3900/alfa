@@ -13,6 +13,7 @@ import Table from '../../components/ui/Table';
 import Pagination from '../../components/ui/Pagination';
 import InlineAlert from '../../components/ui/InlineAlert';
 import EmptyState from '../../components/ui/EmptyState';
+import { useAuth } from '../../context/AuthContext';
 
 const CATEGORY_FIELDS = ['name', 'description'];
 
@@ -40,6 +41,8 @@ const splitApiErrors = (error, fieldNames) => {
 };
 
 const ExpenseCategoriesPage = () => {
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
     const { toast } = useToast();
     const {
         data: categories, meta, page, setPage, loading, error,
@@ -134,31 +137,34 @@ const ExpenseCategoriesPage = () => {
             label: 'Created',
             render: (value) => new Date(value).toLocaleDateString(),
         },
-        {
-            key: 'actions',
-            label: 'Actions',
-            width: '110px',
-            render: (_, row) => (
-                <div className="flex items-center gap-1">
-                    <button
-                        onClick={(e) => { e.stopPropagation(); handleEdit(row); }}
-                        title="Edit category"
-                        aria-label="Edit category"
-                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors"
-                    >
-                        <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                        onClick={(e) => { e.stopPropagation(); setDeleteConfirm(row); }}
-                        title="Delete category"
-                        aria-label="Delete category"
-                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-500 hover:text-error-600 hover:bg-error-50 transition-colors"
-                    >
-                        <Trash2 className="w-4 h-4" />
-                    </button>
-                </div>
-            ),
-        },
+        // Editing and deleting are admin-only.
+        ...(isAdmin ? [
+            {
+                key: 'actions',
+                label: 'Actions',
+                width: '110px',
+                render: (_, row) => (
+                    <div className="flex items-center gap-1">
+                        <button
+                            onClick={(e) => { e.stopPropagation(); handleEdit(row); }}
+                            title="Edit category"
+                            aria-label="Edit category"
+                            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors"
+                        >
+                            <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                            onClick={(e) => { e.stopPropagation(); setDeleteConfirm(row); }}
+                            title="Delete category"
+                            aria-label="Delete category"
+                            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-500 hover:text-error-600 hover:bg-error-50 transition-colors"
+                        >
+                            <Trash2 className="w-4 h-4" />
+                        </button>
+                    </div>
+                ),
+            },
+        ] : []),
     ];
 
     return (

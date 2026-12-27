@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from payment_methods.mixins import AllocationsListMixin, as_splits as _as_splits
 
 from .models import CashFlow
-from .permissions import IsAdminOrSuperuser
+from .permissions import IsAdminOrCreateOnly, IsAdminOrSuperuser
 from .selectors import (
     get_all_expense_categories,
     get_all_expenses,
@@ -87,7 +87,7 @@ class ExpenseCategoryListCreateView(generics.ListCreateAPIView):
     GET  /cash-flow/expense-categories/
     POST /cash-flow/expense-categories/
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
 
     def get_serializer_class(self):
         return ExpenseCategoryWriteSerializer if self.request.method == "POST" else ExpenseCategoryReadSerializer
@@ -108,7 +108,7 @@ class ExpenseCategoryRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPI
     PATCH  /cash-flow/expense-categories/<pk>/
     DELETE /cash-flow/expense-categories/<pk>/
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     http_method_names  = ["get", "patch", "delete"]
 
     def get_serializer_class(self):
@@ -145,7 +145,7 @@ class ExpenseListCreateView(AllocationsListMixin, generics.ListCreateAPIView):
         min_amount  : minimum amount
         max_amount  : maximum amount
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     allocations_source_model = "cash_flow.expense"
     allocations_context_key  = "expense_allocations"
 
@@ -185,7 +185,7 @@ class ExpenseSummaryView(generics.RetrieveAPIView):
     Grand total + count of the expenses matching the same filters as the list.
     Separate from the list so the page can render rows without waiting on it.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     serializer_class   = ExpenseSummarySerializer
 
     def get_object(self):
@@ -206,7 +206,7 @@ class ExpenseRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
     PATCH  /cash-flow/expenses/<pk>/
     DELETE /cash-flow/expenses/<pk>/
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrCreateOnly]
     http_method_names  = ["get", "patch", "delete"]
 
     def get_serializer_class(self):

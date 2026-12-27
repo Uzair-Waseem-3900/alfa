@@ -1,16 +1,14 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 
-class IsAdminOrSuperuser(BasePermission):
+class IsAdminOrCreateOnly(BasePermission):
     """
-    Full access for admins (is_staff=True) and superusers.
-    Used for every endpoint in this app.
+    Any authenticated user may view and create; editing and deleting stay
+    admin/superuser only.
     """
-    message = "Only admins or superusers can perform this action."
+    message = "Only admins or superusers can edit or delete."
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and request.user.is_staff
-        )
+        if not request.user or not request.user.is_authenticated:
+            return False
+        return request.method in (*SAFE_METHODS, "POST") or request.user.is_staff

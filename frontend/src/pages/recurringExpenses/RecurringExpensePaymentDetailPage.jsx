@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Trash2, Calendar, User, Clock, StickyNote, Receipt, TrendingDown } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { recurringExpensesApi } from '../../services/recurringExpensesApi';
 import { extractErrorMessage } from '../../utils/errorMessage';
@@ -30,9 +29,7 @@ const InfoField = ({ icon: Icon, label, value }) => (
 const RecurringExpensePaymentDetailPage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { user } = useAuth();
     const { toast } = useToast();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const [payment, setPayment] = useState(null);
     const [assignment, setAssignment] = useState(null);
@@ -91,15 +88,6 @@ const RecurringExpensePaymentDetailPage = () => {
         }
     };
 
-    if (!isAdmin) {
-        return (
-            <div className="text-center py-16">
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2">Only admins or superusers can view this.</p>
-            </div>
-        );
-    }
-
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-[60vh]">
@@ -148,9 +136,11 @@ const RecurringExpensePaymentDetailPage = () => {
                         Rs. {fmt(payment.amount)}
                     </p>
                 </div>
-                <Button variant="danger" icon={Trash2} onClick={() => setDeleteConfirm(true)}>
-                    Delete
-                </Button>
+                {isAdmin && (
+                    <Button variant="danger" icon={Trash2} onClick={() => setDeleteConfirm(true)}>
+                        Delete
+                    </Button>
+                )}
             </div>
 
             <Card className="p-6">
@@ -209,9 +199,11 @@ const RecurringExpensePaymentDetailPage = () => {
                 <Link to={backHref}>
                     <Button variant="secondary">Back to Assignment</Button>
                 </Link>
-                <Button variant="danger" icon={Trash2} onClick={() => setDeleteConfirm(true)}>
-                    Delete Payment
-                </Button>
+                {isAdmin && (
+                    <Button variant="danger" icon={Trash2} onClick={() => setDeleteConfirm(true)}>
+                        Delete Payment
+                    </Button>
+                )}
             </div>
 
             <ConfirmDialog

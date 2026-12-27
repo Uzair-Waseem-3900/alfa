@@ -197,11 +197,11 @@ class SearchAndPermissionTests(RecurringExpensesTestBase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data["results"]), 1)
 
-    def test_normal_user_gets_403(self):
+    def test_normal_user_can_view(self):
         request = self.factory.get("/recurring-expenses/")
         force_authenticate(request, user=make_normal_user())
         response = RecurringExpenseListCreateView.as_view()(request)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
 
 
 class RecurringExpensePaymentAllocationQueryCountTests(RecurringExpensesTestBase):

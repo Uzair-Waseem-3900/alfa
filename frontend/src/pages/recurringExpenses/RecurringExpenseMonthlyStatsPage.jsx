@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarRange, SlidersHorizontal, ShieldAlert } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { CalendarRange, SlidersHorizontal } from 'lucide-react';
 import { useRecurringExpenseMonthlyStats } from '../../hooks/useRecurringExpenses';
 import Badge from '../../components/ui/Badge';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
@@ -18,9 +17,7 @@ const fmt = (value) => {
 };
 
 const RecurringExpenseMonthlyStatsPage = () => {
-    const { user } = useAuth();
     const navigate = useNavigate();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const {
         data: stats, meta, page, setPage, loading, filters, setFilters,
@@ -51,18 +48,6 @@ const RecurringExpenseMonthlyStatsPage = () => {
             render: (v) => v ? <Badge variant="success" size="sm">Fully Paid</Badge> : <Badge variant="warning" size="sm">Outstanding</Badge>,
         },
     ];
-
-    if (!isAdmin) {
-        return (
-            <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-14 h-14 rounded-full bg-error-50 flex items-center justify-center mb-4">
-                    <ShieldAlert className="w-7 h-7 text-error-500" />
-                </div>
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2 max-w-sm">Only admins or superusers can view this.</p>
-            </div>
-        );
-    }
 
     return (
         <div className="space-y-6">

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Plus, Trash2, ShieldAlert, Receipt } from 'lucide-react';
+import { Plus, Trash2, Receipt } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { recurringExpensesApi } from '../../services/recurringExpensesApi';
@@ -150,32 +150,23 @@ const RecurringExpenseAssignmentDetailPage = () => {
         { key: 'payment_date', label: 'Date', render: (v) => new Date(v).toLocaleDateString() },
         { key: 'amount', label: 'Amount (PKR)', render: (v) => <span className="font-semibold text-success-600">Rs. {fmt(v)}</span> },
         { key: 'note', label: 'Note', render: (v) => v || <span className="text-neutral-300">—</span> },
-        {
-            key: 'actions',
-            label: 'Actions',
-            width: '100px',
-            render: (_v, row) => (
-                <button
-                    onClick={(e) => { e.stopPropagation(); setDeleteConfirm(row); }}
-                    className="inline-flex items-center gap-1 text-error-600 hover:text-error-700 text-sm font-medium min-h-[44px] sm:min-h-0"
-                >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
-                </button>
-            ),
-        },
+        // Editing and deleting are admin-only.
+        ...(isAdmin ? [
+            {
+                key: 'actions',
+                label: 'Actions',
+                width: '100px',
+                render: (_v, row) => (
+                    <button
+                        onClick={(e) => { e.stopPropagation(); setDeleteConfirm(row); }}
+                        className="inline-flex items-center gap-1 text-error-600 hover:text-error-700 text-sm font-medium min-h-[44px] sm:min-h-0"
+                    >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                ),
+            },
+        ] : []),
     ];
-
-    if (!isAdmin) {
-        return (
-            <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-14 h-14 rounded-full bg-error-50 flex items-center justify-center mb-4">
-                    <ShieldAlert className="w-7 h-7 text-error-500" />
-                </div>
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2 max-w-sm">Only admins or superusers can view this.</p>
-            </div>
-        );
-    }
 
     if (loading) {
         return (
@@ -208,7 +199,7 @@ const RecurringExpenseAssignmentDetailPage = () => {
                     <p className="text-neutral-500">{assignment.category_name_snapshot} · {assignment.period}</p>
                 </div>
                 <div className="flex gap-3">
-                    {assignment.payment_status === 'unpaid' && (
+                    {isAdmin && assignment.payment_status === 'unpaid' && (
                         <Button variant="danger" onClick={() => { setUnassignError(''); setUnassignConfirm(true); }}>
                             Unassign
                         </Button>

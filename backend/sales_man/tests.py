@@ -189,11 +189,14 @@ class SalesManPermissionTests(TestCase):
         self.admin = make_admin()
         self.user = make_user()
 
-    def test_non_admin_gets_403(self):
+    def test_non_admin_can_read_but_not_create(self):
         request = self.factory.get("/api/sales-man/sales-men/")
         force_authenticate(request, user=self.user)
         response = SalesManListCreateView.as_view()(request)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+        request = self.factory.post("/api/sales-man/sales-men/", {"name": "X", "code": "X"}, format="json")
+        force_authenticate(request, user=self.user)
+        self.assertEqual(SalesManListCreateView.as_view()(request).status_code, 403)
 
     def test_admin_gets_200(self):
         request = self.factory.get("/api/sales-man/sales-men/")

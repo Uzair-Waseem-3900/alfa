@@ -444,11 +444,11 @@ class ExpenseSummaryTests(CashFlowTestBase):
         self.assertEqual(Decimal(response.data["total_amount"]), Decimal("0"))
         self.assertEqual(response.data["count"], 0)
 
-    def test_non_admin_forbidden(self):
+    def test_normal_user_can_view(self):
         plain = User.objects.create_user(
             email="plain@example.com", password="Pl4in-secret!", first_name="Plain", last_name="User",
         )
-        self.assertEqual(self._get(user=plain).status_code, 403)
+        self.assertEqual(self._get(user=plain).status_code, 200)
 
     def test_single_query(self):
         request = self.factory.get("/cash-flow/expenses/summary/", {"category": self.util.id, "search": "e"})

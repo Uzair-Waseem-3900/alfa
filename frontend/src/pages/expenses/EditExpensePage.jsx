@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Navigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Info, PenSquare } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -177,6 +177,9 @@ const EditExpensePage = () => {
             setSaving(false);
         }
     };
+
+    // Editing is admin-only (the backend enforces it too).
+    if (!isAdmin) return <Navigate to="/expenses" replace />;
 
     if (loading || categoriesLoading) {
         return (

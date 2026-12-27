@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Pencil, Trash2, ShieldAlert, Tags } from 'lucide-react';
+import { Plus, Pencil, Trash2, Tags } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useRecurringExpenseCategories } from '../../hooks/useRecurringExpenses';
@@ -84,34 +84,25 @@ const RecurringExpenseCategoriesPage = () => {
     const columns = [
         { key: 'name', label: 'Name', render: (v) => <span className="font-medium text-neutral-900">{v}</span> },
         { key: 'description', label: 'Description', render: (v) => v || <span className="text-neutral-300">—</span> },
-        {
-            key: 'actions',
-            label: 'Actions',
-            width: '150px',
-            render: (_v, row) => (
-                <div className="flex items-center gap-3">
-                    <button onClick={() => handleEdit(row)} className="inline-flex items-center gap-1 text-primary-600 hover:text-primary-700 text-sm font-medium min-h-[44px] sm:min-h-0">
-                        <Pencil className="w-3.5 h-3.5" /> Edit
-                    </button>
-                    <button onClick={() => setDeleteConfirm(row)} className="inline-flex items-center gap-1 text-error-600 hover:text-error-700 text-sm font-medium min-h-[44px] sm:min-h-0">
-                        <Trash2 className="w-3.5 h-3.5" /> Delete
-                    </button>
-                </div>
-            ),
-        },
+        // Editing and deleting are admin-only.
+        ...(isAdmin ? [
+            {
+                key: 'actions',
+                label: 'Actions',
+                width: '150px',
+                render: (_v, row) => (
+                    <div className="flex items-center gap-3">
+                        <button onClick={() => handleEdit(row)} className="inline-flex items-center gap-1 text-primary-600 hover:text-primary-700 text-sm font-medium min-h-[44px] sm:min-h-0">
+                            <Pencil className="w-3.5 h-3.5" /> Edit
+                        </button>
+                        <button onClick={() => setDeleteConfirm(row)} className="inline-flex items-center gap-1 text-error-600 hover:text-error-700 text-sm font-medium min-h-[44px] sm:min-h-0">
+                            <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                    </div>
+                ),
+            },
+        ] : []),
     ];
-
-    if (!isAdmin) {
-        return (
-            <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-14 h-14 rounded-full bg-error-50 flex items-center justify-center mb-4">
-                    <ShieldAlert className="w-7 h-7 text-error-500" />
-                </div>
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2 max-w-sm">Only admins or superusers can view recurring expense categories.</p>
-            </div>
-        );
-    }
 
     return (
         <div className="space-y-6">

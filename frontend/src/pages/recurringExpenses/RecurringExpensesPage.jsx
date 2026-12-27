@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom';
 import {
-    ShieldAlert, Repeat, Tags, ClipboardList, CalendarRange,
+    Repeat, Tags, ClipboardList, CalendarRange,
     Wallet, TrendingUp, TrendingDown, Layers, ArrowRight,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useRecurringExpenseFlowStats } from '../../hooks/useRecurringExpenses';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -69,22 +68,7 @@ const navItems = [
 ];
 
 const RecurringExpensesPage = () => {
-    const { user } = useAuth();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
-
     const { data: stats, loading: statsLoading } = useRecurringExpenseFlowStats();
-
-    if (!isAdmin) {
-        return (
-            <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-14 h-14 rounded-full bg-error-50 flex items-center justify-center mb-4">
-                    <ShieldAlert className="w-7 h-7 text-error-500" />
-                </div>
-                <h2 className="text-2xl font-semibold text-neutral-900">Access Denied</h2>
-                <p className="text-neutral-500 mt-2 max-w-sm">Only admins or superusers can view recurring expenses.</p>
-            </div>
-        );
-    }
 
     return (
         <div className="space-y-6">

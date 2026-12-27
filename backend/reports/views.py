@@ -2,6 +2,7 @@ import logging
 
 from django.http import HttpResponse
 from rest_framework import generics
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .pdf_service import generate_report_pdf_bytes
@@ -63,7 +64,7 @@ from .serializers import (
     DailySummaryStockItemSerializer,
     DailySummarySerializer,
     AssetDepreciationReportItemSerializer,
-    CustomerReturnReportItemSerializer,
+    CustomerReturnReportItemSerializer, CustomerReturnNoCogsItemSerializer,
     ExpenseReportItemSerializer,
     InputTaxReportItemSerializer,
     InventoryValuationReportItemSerializer,
@@ -123,6 +124,10 @@ def _get_payment_status_filter(request) -> dict:
     return filters.validated_data
 
 
+def _returns_serializer_for(user):
+    return CustomerReturnReportItemSerializer if user.is_staff else CustomerReturnNoCogsItemSerializer
+
+
 class InvoicesReportView(generics.ListAPIView):
     """
     GET /reports/invoices/
@@ -139,7 +144,7 @@ class InvoicesReportView(generics.ListAPIView):
          "stats": {"total_invoices": int, "total_invoices_cash": decimal},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = InvoiceReportItemSerializer
 
     def get_queryset(self):
@@ -183,7 +188,7 @@ class CashCollectedReportView(generics.ListAPIView):
          "stats": {"total_payments": int, "total_cash_collected": decimal},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = PaymentReportItemSerializer
 
     def get_queryset(self):
@@ -220,7 +225,7 @@ class ExpensesReportView(generics.ListAPIView):
          "stats": {"total_expenses": int, "total_expenses_cash": decimal},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = ExpenseReportItemSerializer
 
     def get_queryset(self):
@@ -257,7 +262,7 @@ class SettlementReportView(generics.ListAPIView):
          "stats": {"total_settlements": int, "total_settlement_amount": decimal},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = SettlementReportItemSerializer
 
     def get_queryset(self):
@@ -368,8 +373,10 @@ class CustomerReturnsReportView(generics.ListAPIView):
          "stats": {"total_returns": int, "total_return_value": decimal, "total_return_cogs": decimal},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
-    serializer_class   = CustomerReturnReportItemSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        return _returns_serializer_for(self.request.user)
 
     def get_queryset(self):
         filters = ReportDateFilterSerializer(data=self.request.query_params)
@@ -382,6 +389,8 @@ class CustomerReturnsReportView(generics.ListAPIView):
             stats = get_customer_returns_report_stats(queryset)
         else:
             stats = get_customer_returns_report_stats_all_time()
+        if not request.user.is_staff:
+            stats.pop("total_return_cogs", None)
 
         page = self.paginate_queryset(queryset)
         serializer = self.get_serializer(page, many=True)
@@ -573,7 +582,7 @@ class RecurringExpensesReportView(generics.ListAPIView):
                     "total_paid_amount": decimal, "total_pending_amount": decimal},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = RecurringExpenseReportItemSerializer
 
     def get_queryset(self):
@@ -620,7 +629,7 @@ class StockMovementReportView(generics.ListAPIView):
                     "total_sold": int, "total_sale_returned": int},
          "results": [...]}
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = StockMovementReportItemSerializer
 
     def get_queryset(self):
@@ -815,6 +824,8 @@ class BaseReportPrintView(APIView):
     supports_sales_man_filter = False
     # Invoices report only: also accept ?payment_status= (see _get_payment_status_filter).
     supports_payment_status_filter = False
+    # Stat keys a subclass leaves off the PDF for this request.
+    hidden_stats = ()
 
     def get(self, request):
         filters_serializer = ReportDateFilterSerializer(data=request.query_params)
@@ -840,6 +851,8 @@ class BaseReportPrintView(APIView):
             stats = self.stats_all_time_fn()
 
         rows = self.serializer_class(queryset, many=True).data
+        for key in self.hidden_stats:
+            stats.pop(key, None)
 
         pdf_bytes, filename = generate_report_pdf_bytes(
             title=self.title,
@@ -857,6 +870,7 @@ class BaseReportPrintView(APIView):
 
 
 class InvoicesReportPrintView(BaseReportPrintView):
+    permission_classes = [IsAuthenticated]
     title             = "Invoices Report"
     columns           = [
         {"key": "bill_number", "label": "Bill #"}, {"key": "customer_name", "label": "Customer"},
@@ -873,6 +887,7 @@ class InvoicesReportPrintView(BaseReportPrintView):
 
 
 class CashCollectedReportPrintView(BaseReportPrintView):
+    permission_classes = [IsAuthenticated]
     title             = "Cash Collected Report"
     columns           = [
         {"key": "reference_number", "label": "Reference #"}, {"key": "invoice_bill_number", "label": "Bill #"},
@@ -887,6 +902,7 @@ class CashCollectedReportPrintView(BaseReportPrintView):
 
 
 class ExpensesReportPrintView(BaseReportPrintView):
+    permission_classes = [IsAuthenticated]
     title             = "Expenses Report"
     columns           = [
         {"key": "name", "label": "Expense"}, {"key": "category_name", "label": "Category"},
@@ -929,6 +945,7 @@ class PurchaseReturnsReportPrintView(BaseReportPrintView):
 
 
 class CustomerReturnsReportPrintView(BaseReportPrintView):
+    permission_classes = [IsAuthenticated]
     title             = "Customer Returns Report"
     columns           = [
         {"key": "reference_number", "label": "Reference #"}, {"key": "bill_number", "label": "Bill #"},
@@ -940,6 +957,13 @@ class CustomerReturnsReportPrintView(BaseReportPrintView):
     stats_all_time_fn = staticmethod(get_customer_returns_report_stats_all_time)
     serializer_class  = CustomerReturnReportItemSerializer
     supports_sales_man_filter = True
+
+    def get(self, request):
+        if not request.user.is_staff:
+            self.serializer_class = CustomerReturnNoCogsItemSerializer
+            self.columns = [c for c in type(self).columns if c["key"] != "total_return_cogs"]
+            self.hidden_stats = ("total_return_cogs",)
+        return super().get(request)
 
 
 class ProfitMarginReportPrintView(BaseReportPrintView):
@@ -987,6 +1011,7 @@ class OutputTaxReportPrintView(BaseReportPrintView):
 
 
 class RecurringExpensesReportPrintView(BaseReportPrintView):
+    permission_classes = [IsAuthenticated]
     title             = "Recurring Expenses Report"
     columns           = [
         {"key": "name_snapshot", "label": "Expense"}, {"key": "category_name_snapshot", "label": "Category"},
@@ -1001,6 +1026,7 @@ class RecurringExpensesReportPrintView(BaseReportPrintView):
 
 
 class SettlementReportPrintView(BaseReportPrintView):
+    permission_classes = [IsAuthenticated]
     title             = "Settlement Report"
     columns           = [
         {"key": "bill_number", "label": "Bill #"}, {"key": "customer_name", "label": "Customer"},
@@ -1086,7 +1112,7 @@ class StockMovementReportPrintView(APIView):
     fit BaseReportPrintView's single-queryset_fn shape, so it's written
     directly here (same as InventoryValuationReportPrintView above).
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         filters_serializer = ReportDateFilterSerializer(data=request.query_params)
@@ -1153,7 +1179,7 @@ class DailySummaryView(generics.RetrieveAPIView):
     this page without ever loading the admin dashboard still gets every
     finished day frozen.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = DailySummarySerializer
 
     def get_object(self):
@@ -1170,7 +1196,7 @@ class DailySummaryView(generics.RetrieveAPIView):
 
 class DailySummaryInvoicesView(generics.ListAPIView):
     """GET /reports/daily-summary/invoices/?date= — that day's invoices (paginated)."""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = DailySummaryInvoiceItemSerializer
 
     def get_queryset(self):
@@ -1179,7 +1205,7 @@ class DailySummaryInvoicesView(generics.ListAPIView):
 
 class DailySummaryPaymentsView(generics.ListAPIView):
     """GET /reports/daily-summary/payments/?date= — that day's payments (paginated)."""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = DailySummaryPaymentItemSerializer
 
     def get_queryset(self):
@@ -1190,8 +1216,10 @@ class DailySummaryPaymentsView(generics.ListAPIView):
 
 class DailySummaryReturnsView(generics.ListAPIView):
     """GET /reports/daily-summary/returns/?date= — that day's accepted returns (paginated)."""
-    permission_classes = [IsAdminOrSuperuser]
-    serializer_class   = CustomerReturnReportItemSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        return _returns_serializer_for(self.request.user)
 
     def get_queryset(self):
         return get_customer_returns_report_queryset(
@@ -1206,7 +1234,7 @@ class DailySummaryStockView(generics.ListAPIView):
     stored rows in the database; today (or a not-yet-stored day) is computed
     live and paged in Python — bounded by that one day's distinct products.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = DailySummaryStockItemSerializer
 
     def get_queryset(self):
@@ -1221,7 +1249,7 @@ class DailySummaryPrintView(APIView):
     three lists in Python is bounded to ONE day's rows — not history — so it
     is the one deliberately unpaginated read in this feature.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     COLUMNS = [
         {"key": "type", "label": "Type"}, {"key": "reference", "label": "Reference #"},

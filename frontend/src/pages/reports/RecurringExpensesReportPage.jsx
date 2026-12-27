@@ -1,7 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Repeat, Printer, SlidersHorizontal, X } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { reportsApi } from '../../services/reportsApi';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
@@ -40,10 +38,7 @@ const columns = [
 ];
 
 const RecurringExpensesReportPage = () => {
-    const { user } = useAuth();
-    const navigate = useNavigate();
     const { toast } = useToast();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const [showFilters, setShowFilters] = useState(false);
     const [printing, setPrinting] = useState(false);
@@ -54,11 +49,6 @@ const RecurringExpensesReportPage = () => {
     } = usePaginatedList(reportsApi.recurringExpenses.get, {});
 
     const stats = extra?.stats;
-
-    if (!isAdmin) {
-        navigate('/dashboard');
-        return null;
-    }
 
     const handleApplyFilters = (filterValues) => setFilters(filterValues);
     const handleResetFilters = () => setFilters({});

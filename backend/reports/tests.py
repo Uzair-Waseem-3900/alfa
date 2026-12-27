@@ -917,11 +917,11 @@ class InvoicesReportPaymentStatusFilterTests(ReportsTestBase):
     def test_invalid_value_is_400(self):
         self.assertEqual(self._get({"payment_status": "bogus"}).status_code, 400)
 
-    def test_non_admin_forbidden(self):
+    def test_normal_user_can_view(self):
         user = User.objects.create_user(
             email="plain@example.com", password="Us3r-secret!", first_name="P", last_name="U",
         )
-        self.assertEqual(self._get({"payment_status": "paid"}, user=user).status_code, 403)
+        self.assertEqual(self._get({"payment_status": "paid"}, user=user).status_code, 200)
 
     def test_print_view_applies_filter(self):
         from .views import InvoicesReportPrintView

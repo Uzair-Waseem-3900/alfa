@@ -44,12 +44,14 @@ const REPORTS = [
         description: 'Products marked as lost, damaged, or missing for a selected date range',
         icon: PackageX,
         path: '/reports/lost-inventory',
+        adminOnly: true,
     },
     {
         title: 'Purchase Returns Report',
         description: 'Accepted returns to suppliers for a selected date range',
         icon: RotateCcw,
         path: '/reports/purchase-returns',
+        adminOnly: true,
     },
     {
         title: 'Customer Returns Report',
@@ -62,18 +64,21 @@ const REPORTS = [
         description: 'Revenue, cost of goods sold, and gross profit for a selected date range',
         icon: TrendingUp,
         path: '/reports/profit-margin',
+        adminOnly: true,
     },
     {
         title: 'Inventory Valuation Report',
         description: 'Live snapshot of current stock valued at FIFO cost',
         icon: Tag,
         path: '/reports/inventory-valuation',
+        adminOnly: true,
     },
     {
         title: 'Sales Tax Report',
         description: 'Input Tax (paid to suppliers) vs Output Tax (charged to customers) for a selected date range',
         icon: Calculator,
         path: '/reports/sales-tax',
+        adminOnly: true,
     },
     {
         title: 'Recurring Expenses Report',
@@ -86,12 +91,14 @@ const REPORTS = [
         description: '"Real" profit per finalized month, with the full deduction breakdown, for a selected date range',
         icon: LineChart,
         path: '/reports/net-profit',
+        adminOnly: true,
     },
     {
         title: 'Asset Depreciation Report',
         description: 'Every depreciation posting across all assets for a selected date range',
         icon: TrendingDown,
         path: '/reports/asset-depreciation',
+        adminOnly: true,
     },
     {
         title: 'Stock Movement Report',
@@ -112,10 +119,7 @@ const ReportsHomePage = () => {
     const navigate = useNavigate();
     const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
-    if (!isAdmin) {
-        navigate('/dashboard');
-        return null;
-    }
+    const reports = REPORTS.filter((report) => !report.adminOnly || isAdmin);
 
     return (
         <div className="space-y-6">
@@ -125,7 +129,7 @@ const ReportsHomePage = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {REPORTS.map((report, index) => {
+                {reports.map((report, index) => {
                     const Icon = report.icon;
                     return (
                         <motion.div

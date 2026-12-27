@@ -405,12 +405,12 @@ class DailySummaryApiTests(DailySummaryBase):
             r = self.get(DailySummaryPaymentsView, {"date": "2026-12-21"})
         self.assertEqual([p["id"] for p in r.data["results"]], sorted(ids, reverse=True))
 
-    def test_non_admin_forbidden_everywhere(self):
+    def test_normal_user_can_view_everywhere(self):
         plain = User.objects.create_user(email="p@example.com", password="Us3r-secret!", first_name="P", last_name="U")
         with fake_today(D23):
             for view in (DailySummaryView, DailySummaryInvoicesView, DailySummaryPaymentsView,
                          DailySummaryReturnsView, DailySummaryPrintView):
-                self.assertEqual(self.get(view, user=plain).status_code, 403, view.__name__)
+                self.assertEqual(self.get(view, user=plain).status_code, 200, view.__name__)
 
     def test_lists_match_headers_and_tag_payments(self):
         today_inv = self.invoice(D21, "1000")
@@ -795,7 +795,7 @@ class StockTests(StockHelpers):
     def test_stock_endpoint_permissions_and_date_range(self):
         plain = User.objects.create_user(email="s@example.com", password="Us3r-secret!", first_name="S", last_name="U")
         with fake_today(D23):
-            self.assertEqual(self.get(DailySummaryStockView, user=plain).status_code, 403)
+            self.assertEqual(self.get(DailySummaryStockView, user=plain).status_code, 200)
             self.assertEqual(self.get(DailySummaryStockView, {"date": "2026-12-19"}).status_code, 400)
             self.assertEqual(self.get(DailySummaryStockView, {"date": "2026-12-24"}).status_code, 400)
 
@@ -929,12 +929,12 @@ class SalesManScopeTests(StockHelpers):
             r = self.get(DailySummaryInvoicesView, {"date": "2026-12-21", "sales_man_id": self.sm1.id})
         self.assertEqual(r.data["results"][0]["payment_status"], "unpaid")
 
-    def test_invalid_ids_are_400_and_non_admins_403(self):
+    def test_invalid_ids_are_400_and_normal_users_allowed(self):
         plain = User.objects.create_user(email="f@example.com", password="Us3r-secret!", first_name="F", last_name="U")
         with fake_today(D23):
             for view in (DailySummaryView, DailySummaryInvoicesView, DailySummaryPaymentsView, DailySummaryStockView):
                 self.assertEqual(self.get(view, {"sales_man_id": "abc"}).status_code, 400, view.__name__)
-                self.assertEqual(self.get(view, {"sales_man_id": self.sm1.id}, user=plain).status_code, 403)
+                self.assertEqual(self.get(view, {"sales_man_id": self.sm1.id}, user=plain).status_code, 200)
 
     def test_empty_filter_values_mean_no_filter(self):
         self.build_day(D21)

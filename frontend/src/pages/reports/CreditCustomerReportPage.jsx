@@ -1,6 +1,5 @@
 import { useNavigate } from 'react-router-dom';
 import { CreditCard } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { creditScoreApi } from '../../services/creditScoreApi';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
 import Card from '../../components/ui/Card';
@@ -46,19 +45,12 @@ const TIER_TABS = [
 ];
 
 const CreditCustomerReportPage = () => {
-    const { user } = useAuth();
     const navigate = useNavigate();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const {
         data: results, meta, page, setPage, loading, error,
         filters, setFilters, refetch,
     } = usePaginatedList(creditScoreApi.customers.getAll, {});
-
-    if (!isAdmin) {
-        navigate('/dashboard');
-        return null;
-    }
 
     const activeTier = filters.tier || '';
 

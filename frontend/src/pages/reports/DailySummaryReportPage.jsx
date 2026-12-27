@@ -1,9 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Printer, Receipt, Wallet, Undo2, CircleCheck, Filter,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { reportsApi } from '../../services/reportsApi';
 import { useDailySummary } from '../../hooks/useDailySummary';
@@ -65,10 +64,8 @@ const returnColumns = [
 ];
 
 const DailySummaryReportPage = () => {
-    const { user } = useAuth();
     const navigate = useNavigate();
     const { toast } = useToast();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const today = todayLocalDate();
     const [date, setDate] = useState(today);
@@ -91,12 +88,6 @@ const DailySummaryReportPage = () => {
 
     // Real first day comes from the API (settings.DAILY_SUMMARY_START_DATE).
     const START_DATE = data?.start_date;
-
-    useEffect(() => {
-        if (!isAdmin) navigate('/dashboard', { replace: true });
-    }, [isAdmin, navigate]);
-
-    if (!isAdmin) return null;
 
     const handlePrint = async () => {
         setPrinting(true);

@@ -190,6 +190,14 @@ class CustomerReturnReportItemSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class CustomerReturnNoCogsItemSerializer(CustomerReturnReportItemSerializer):
+    """The same row for a normal user, who must not see cost figures."""
+
+    class Meta(CustomerReturnReportItemSerializer.Meta):
+        fields = [f for f in CustomerReturnReportItemSerializer.Meta.fields if f != "total_return_cogs"]
+        read_only_fields = fields
+
+
 # ---------------------------------------------------------------------------
 # Profit / margin report — lightweight list item
 # ---------------------------------------------------------------------------

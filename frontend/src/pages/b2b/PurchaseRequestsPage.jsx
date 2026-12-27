@@ -1,4 +1,4 @@
-import { Navigate, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ShoppingCart, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -44,10 +44,6 @@ const PurchaseRequestsPage = () => {
     } = usePurchaseRequests();
     const { sync, mutating } = usePurchaseRequestActions();
     const { providers } = useProviders();
-
-    if (!isAdmin) {
-        return <Navigate to="/dashboard" replace />;
-    }
 
     const handleSync = async () => {
         try {
@@ -168,17 +164,21 @@ const PurchaseRequestsPage = () => {
                 <>
                     {/* Wide screens: the table. Phones: one tappable card per request (no sideways scrolling). */}
                     <div className="hidden md:block">
-                        <Table columns={columns} data={requests} onRowClick={(row) => navigate(`/b2b/purchase-requests/${row.id}`)} />
+                        <Table columns={columns} data={requests} onRowClick={isAdmin ? (row) => navigate(`/b2b/purchase-requests/${row.id}`) : undefined} />
                     </div>
                     <div className="md:hidden space-y-3">
                         {requests.map((row) => {
                             const badge = REQUEST_STATUS_BADGE[row.status] || { variant: 'default', label: row.status };
+                            // Only admins can open a request — for others the card is plain text.
+                            const CardTag = isAdmin ? 'button' : 'div';
                             return (
-                                <button
+                                <CardTag
                                     key={row.id}
-                                    type="button"
-                                    onClick={() => navigate(`/b2b/purchase-requests/${row.id}`)}
-                                    className="w-full text-left bg-white rounded-2xl p-4 shadow-card active:bg-neutral-50"
+                                    {...(isAdmin && {
+                                        type: 'button',
+                                        onClick: () => navigate(`/b2b/purchase-requests/${row.id}`),
+                                    })}
+                                    className={`w-full text-left bg-white rounded-2xl p-4 shadow-card ${isAdmin ? 'active:bg-neutral-50' : ''}`}
                                 >
                                     <div className="flex items-start justify-between gap-3">
                                         <span className="font-semibold text-neutral-900">
@@ -199,7 +199,7 @@ const PurchaseRequestsPage = () => {
                                         <dt className="text-neutral-500">Order</dt>
                                         <dd className="text-right text-neutral-700">{row.order_number || '—'}</dd>
                                     </dl>
-                                </button>
+                                </CardTag>
                             );
                         })}
                     </div>

@@ -1,7 +1,5 @@
 import { useState } from 'react';
-import { Navigate } from 'react-router-dom';
 import { Tags, RefreshCw, Send } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useProviders, usePartnerRateList, useRequestAccess } from '../../hooks/useB2B';
 import { extractErrorMessage } from '../../utils/errorMessage';
@@ -54,9 +52,7 @@ const STATUS_VIEW = {
 };
 
 const PartnerRatesPage = () => {
-    const { user } = useAuth();
     const { toast } = useToast();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const { providers, initialLoading: providersLoading, error: providersError, refetch: refetchProviders } = useProviders();
     const [selected, setSelected] = useState('');
@@ -69,10 +65,6 @@ const PartnerRatesPage = () => {
     const { requestAccess, mutating } = useRequestAccess();
 
     const [searchTerm, setSearchTerm] = useState('');
-
-    if (!isAdmin) {
-        return <Navigate to="/dashboard" replace />;
-    }
 
     const handleRequest = async () => {
         try {

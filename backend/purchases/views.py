@@ -34,7 +34,7 @@ from .selectors import (
 from .serializers import (
     AutoAllocateShelvesRequestSerializer, AutoAllocateShelvesResponseSerializer,
     CandidateShelfSerializer,
-    CategoryReadSerializer, CategoryWriteSerializer,
+    CategoryReadSerializer, CategoryOptionSerializer, CategoryWriteSerializer,
     InventoryReadSerializer, InventoryStatsSerializer,
     LostInventoryCreateSerializer,
     LostInventoryFifoPreviewQuerySerializer,
@@ -49,10 +49,10 @@ from .serializers import (
     PurchaseReturnReadSerializer, PurchaseReturnUpdateSerializer,
     SavedPurchaseOrderPDFSerializer,
     SavePurchaseOrderPDFRequestSerializer, SetShelfAllocationsSerializer,
-    ShelfReadSerializer, ShelfStockReadSerializer,
+    ShelfOptionSerializer, ShelfReadSerializer, ShelfStockReadSerializer,
     ShelfWriteSerializer, SupplierPayableSummarySerializer,
     SupplierPaymentReadSerializer, SupplierPaymentWriteSerializer,
-    SupplierReadSerializer, SupplierWithOutstandingSerializer,
+    SupplierOptionSerializer, SupplierReadSerializer, SupplierWithOutstandingSerializer,
     SupplierWriteSerializer,
 )
 from .services import (
@@ -97,10 +97,25 @@ class ReadWriteSerializerMixin:
 # Category
 # ---------------------------------------------------------------------------
 
-class CategoryListCreateView(ReadWriteSerializerMixin, generics.ListCreateAPIView):
-    permission_classes     = [IsAdminOrSuperuser]
-    read_serializer_class  = CategoryReadSerializer
-    write_serializer_class = CategoryWriteSerializer
+class SearchOnlyForNormalUsersMixin(ReadWriteSerializerMixin):
+    """
+    Any logged-in user may read these lists (search boxes and filters); a normal
+    user gets the slim option serializer. Writes stay admin/superuser only.
+    """
+    permission_classes      = [IsAdminOrSuperuserOrReadOnly]
+    option_serializer_class = None
+
+    def get_serializer_class(self):
+        serializer_class = super().get_serializer_class()
+        if serializer_class is self.read_serializer_class and not self.request.user.is_staff:
+            return self.option_serializer_class
+        return serializer_class
+
+
+class CategoryListCreateView(SearchOnlyForNormalUsersMixin, generics.ListCreateAPIView):
+    read_serializer_class   = CategoryReadSerializer
+    write_serializer_class  = CategoryWriteSerializer
+    option_serializer_class = CategoryOptionSerializer
 
     def get_queryset(self):
         return get_all_categories()
@@ -136,10 +151,10 @@ class CategoryRetrieveUpdateDestroyView(ReadWriteSerializerMixin, generics.Retri
 # Shelf
 # ---------------------------------------------------------------------------
 
-class ShelfListCreateView(ReadWriteSerializerMixin, generics.ListCreateAPIView):
-    permission_classes     = [IsAdminOrSuperuser]
+class ShelfListCreateView(SearchOnlyForNormalUsersMixin, generics.ListCreateAPIView):
     read_serializer_class  = ShelfReadSerializer
     write_serializer_class = ShelfWriteSerializer
+    option_serializer_class = ShelfOptionSerializer
 
     def get_queryset(self):
         return get_all_shelves(
@@ -255,13 +270,13 @@ class MoveStockView(APIView):
 # Supplier
 # ---------------------------------------------------------------------------
 
-class SupplierListCreateView(ReadWriteSerializerMixin, generics.ListCreateAPIView):
+class SupplierListCreateView(SearchOnlyForNormalUsersMixin, generics.ListCreateAPIView):
     # Excluded from pagination — client confirmed suppliers are a small,
     # bounded list (~10-15 rows), so paginating it is pure overhead.
     pagination_class       = None
-    permission_classes     = [IsAdminOrSuperuser]
     read_serializer_class  = SupplierReadSerializer
     write_serializer_class = SupplierWriteSerializer
+    option_serializer_class = SupplierOptionSerializer
 
     def get_queryset(self):
         return get_all_suppliers(search=self.request.query_params.get("search"))

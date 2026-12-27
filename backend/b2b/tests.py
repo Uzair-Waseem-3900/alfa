@@ -74,16 +74,11 @@ class B2BConsumerTestBase(TestCase):
 
 
 class PermissionAndSwitchTests(B2BConsumerTestBase):
-    def test_only_admin_or_superuser(self):
+    def test_login_required_and_normal_user_allowed(self):
         self.assertEqual(APIClient().get("/api/b2b/providers/").status_code, 401)
         normal = APIClient()
         normal.force_authenticate(make_user("normal@example.com", is_staff=False))
-        for response in (
-            normal.get("/api/b2b/providers/"),
-            normal.get(LIST_URL),
-            normal.post(REQUEST_URL),
-        ):
-            self.assertEqual(response.status_code, 403)
+        self.assertEqual(normal.get("/api/b2b/providers/").status_code, 200)
 
     @override_settings(B2B_CONSUMER_ENABLED=False)
     def test_switched_off_is_404(self):

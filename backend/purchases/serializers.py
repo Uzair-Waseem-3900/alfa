@@ -31,6 +31,14 @@ class CategoryReadSerializer(AuditReadMixin, serializers.ModelSerializer):
         fields = ["id", "name", "description", "created_by", "updated_by", "created_at", "updated_at"]
 
 
+class CategoryOptionSerializer(serializers.ModelSerializer):
+    """What a normal user's category dropdown gets."""
+
+    class Meta:
+        model  = Category
+        fields = ["id", "name"]
+
+
 class CategoryWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Category
@@ -53,6 +61,14 @@ class ShelfReadSerializer(AuditReadMixin, serializers.ModelSerializer):
     class Meta:
         model  = Shelf
         fields = ["id", "name", "description", "is_default", "created_by", "updated_by", "created_at", "updated_at"]
+
+
+class ShelfOptionSerializer(serializers.ModelSerializer):
+    """What a normal user sees — search box only."""
+
+    class Meta:
+        model  = Shelf
+        fields = ["id", "name"]
 
 
 class ShelfWriteSerializer(serializers.ModelSerializer):
@@ -139,6 +155,14 @@ class SupplierReadSerializer(AuditReadMixin, serializers.ModelSerializer):
     class Meta:
         model  = Supplier
         fields = ["id", "name", "code", "created_by", "updated_by", "created_at", "updated_at"]
+
+
+class SupplierOptionSerializer(serializers.ModelSerializer):
+    """What a normal user sees — search box only."""
+
+    class Meta:
+        model  = Supplier
+        fields = ["id", "name", "code"]
 
 
 class SupplierWriteSerializer(serializers.ModelSerializer):

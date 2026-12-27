@@ -8,6 +8,8 @@ from rest_framework.views import APIView
 
 from . import client
 from .authentication import SignedPartnerAuthentication
+from rest_framework.permissions import IsAuthenticated
+
 from .permissions import IsAdminOrSuperuser, IsSignedPartner
 from .request_selectors import get_local_products_by_code, get_purchase_request, list_purchase_requests
 from .request_serializers import (
@@ -52,7 +54,7 @@ class ProviderProductSearchView(ConsumerOnlyMixin, APIView):
     software's own matching product — same code AND name — or null when there is
     none, so the form can disable it with "Not in your catalog".
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, provider):
         _known_provider(provider)
@@ -83,7 +85,7 @@ class PurchaseRequestListCreateView(ConsumerOnlyMixin, generics.ListCreateAPIVie
     GET  /b2b/purchase-requests/?status=   this software's own requests, newest first
     POST /b2b/purchase-requests/           make a request (provider in the body)
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class = PurchaseRequestListSerializer
 
     def get_queryset(self):
@@ -135,7 +137,7 @@ class PurchaseRequestCancelView(ConsumerOnlyMixin, APIView):
 
 class PurchaseRequestSyncView(ConsumerOnlyMixin, APIView):
     """POST /b2b/purchase-requests/sync/ — "check for updates now" (bypasses the one-minute gate)."""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request):
         updated, partner_asleep = run_catch_up_report(force=True)

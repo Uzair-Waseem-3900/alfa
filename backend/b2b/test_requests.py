@@ -533,17 +533,21 @@ class ListAndPermissionTests(RequestBase):
         self.assertLessEqual(len(ctx), 5, [q["sql"] for q in ctx])
         self.assertEqual({s["shelf_name"] for s in detail["items"][0]["shelves"]}, {"Shelf A", "Shelf B"})
 
-    def test_only_admin_or_superuser(self):
+    def test_normal_user_cannot_open_or_cancel_a_request(self):
         request = self.make_request()
         normal = APIClient()
         normal.force_authenticate(make_user("normal@example.com", is_staff=False))
         self.assertEqual(APIClient().get(LIST_URL).status_code, 401)
         for response in (
-            normal.get(LIST_URL), normal.post(LIST_URL, self.body(), format="json"),
             normal.get(f"{LIST_URL}{request.id}/"), normal.post(f"{LIST_URL}{request.id}/cancel/"),
-            normal.post(f"{LIST_URL}sync/"), normal.get(f"/api/b2b/providers/{PROVIDER}/products/"),
         ):
             self.assertEqual(response.status_code, 403)
+        for response in (
+            normal.get(LIST_URL), normal.post(f"{LIST_URL}sync/"),
+            normal.get(f"/api/b2b/providers/{PROVIDER}/products/"),
+        ):
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(normal.post(LIST_URL, self.body(), format="json").status_code, 201)
 
     def test_sync_button_forces_a_check(self):
         request = self.make_request()
@@ -772,7 +776,7 @@ class WakeGateTests(RequestBase):
         self.assertEqual(self.api.post("/api/b2b/providers/NOPE/wake/").status_code, 404)
         normal = APIClient()
         normal.force_authenticate(make_user("normal@example.com", is_staff=False))
-        self.assertEqual(normal.post(url).status_code, 403)
+        self.assertEqual(normal.post(url).status_code, 200)
         self.assertEqual(len(PurchaseRequest.objects.all()), 0)               # waking changes no data
 
 

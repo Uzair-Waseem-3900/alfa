@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Plus, Send, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -64,10 +64,6 @@ const CreatePurchaseRequestPage = () => {
     const [errors, setErrors] = useState([]);
     // Chosen once when the form opens: a double-click or a retried send can then never create a second request.
     const [requestUuid] = useState(() => crypto.randomUUID());
-
-    if (!isAdmin) {
-        return <Navigate to="/dashboard" replace />;
-    }
 
     // Live search in the PARTNER's priced catalog. Never returns a stock figure.
     const searchProducts = async (query) => {
@@ -159,7 +155,8 @@ const CreatePurchaseRequestPage = () => {
             });
             if (result?.notice) toast.warning(result.notice);
             else toast.success('Request sent');
-            navigate(`/b2b/purchase-requests/${result.id}`);
+            // Only admins can open a single request.
+            navigate(isAdmin ? `/b2b/purchase-requests/${result.id}` : '/b2b/purchase-requests');
         } catch (error) {
             setErrors(createErrorMessages(error));
         }

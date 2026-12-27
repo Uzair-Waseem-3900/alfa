@@ -130,7 +130,6 @@ export const navGroups = [
         key: 'b2b',
         label: 'B2B Partners',
         icon: Tags,
-        adminOnly: true,
         items: [
             { name: 'Partner Rate List', path: '/b2b/partner-rates', icon: Tags },
             { name: 'Purchase Requests', path: '/b2b/purchase-requests', icon: ShoppingCart },

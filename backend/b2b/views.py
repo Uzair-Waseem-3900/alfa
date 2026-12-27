@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import client, config, wake
-from .permissions import IsAdminOrSuperuser
+from rest_framework.permissions import IsAuthenticated
 
 DEFAULT_PAGE_SIZE = 25
 MAX_PAGE_SIZE = 100
@@ -60,7 +60,7 @@ def _partner_failure(exc: client.ProviderError) -> Response:
 
 class ProviderListView(ConsumerOnlyMixin, generics.ListAPIView):
     """GET /b2b/providers/ — the partner softwares this one is configured to read from."""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         return [{"key": name} for name in config.provider_names()]
@@ -77,7 +77,7 @@ class ProviderRateListView(ConsumerOnlyMixin, APIView):
     Returns {status, count, total_pages, current_page, page_size, results[]};
     results are empty unless the provider reports status 'approved'.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, provider):
         _known_provider(provider)
@@ -96,7 +96,7 @@ class ProviderRateListView(ConsumerOnlyMixin, APIView):
 
 class ProviderRequestView(ConsumerOnlyMixin, APIView):
     """POST /b2b/providers/<provider>/request/ — ask (or ask again) for access."""
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, provider):
         _known_provider(provider)
@@ -114,7 +114,7 @@ class ProviderWakeView(ConsumerOnlyMixin, APIView):
     sleeping server to boot. The browser repeats it every few seconds, for at most 90 seconds,
     until it answers; nothing here changes any data and no request is held open.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, provider):
         _known_provider(provider)

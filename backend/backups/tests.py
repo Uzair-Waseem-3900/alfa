@@ -464,3 +464,21 @@ class DefaultShelfRemoteBackupTests(TestCase):
             events[clear_idx],
             ("clear", "purchases.shelf", {"is_default": True}, shelf_a.pk, {"is_default": False}),
         )
+
+    def test_get_applied_migrations_returns_empty_set_when_table_missing(self):
+        from .services import _get_applied_migrations
+
+        class FakeRecorder:
+            def __init__(self, connection):
+                pass
+
+            def has_table(self):
+                return False
+
+            @property
+            def migration_qs(self):
+                raise AssertionError("migration_qs must not be queried when django_migrations does not exist")
+
+        with patch("backups.services.MigrationRecorder", FakeRecorder), \
+             patch("backups.services.connections", {"backup_remote": object()}):
+            self.assertEqual(_get_applied_migrations("backup_remote"), set())

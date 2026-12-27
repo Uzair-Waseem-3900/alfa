@@ -249,7 +249,12 @@ def remote_backup_configured() -> bool:
 
 
 def _get_applied_migrations(database_alias: str) -> set:
-    return set(MigrationRecorder(connections[database_alias]).migration_qs.values_list("app", "name"))
+    recorder = MigrationRecorder(connections[database_alias])
+    # Brand-new empty remote databases do not have django_migrations yet;
+    # treat that as zero applied migrations so migrate can bootstrap them.
+    if not recorder.has_table():
+        return set()
+    return set(recorder.migration_qs.values_list("app", "name"))
 
 
 def _ensure_remote_schema_synced() -> bool:

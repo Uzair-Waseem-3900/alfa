@@ -205,7 +205,7 @@ export const standaloneLinks = [
     { name: 'Sales Men', path: '/sales-man', icon: Handshake, adminOnly: true },
     // Listing all users is superuser-only (see users app permission matrix)
     { name: 'Users', path: '/users', icon: Users, superuserOnly: true },
-    { name: 'Backups', path: '/backups', icon: Archive, adminOnly: true },
+    { name: 'Backups', path: '/backups', icon: Archive },
     // System-wide audit trail — superuser only
     { name: 'Activity Log', path: '/activity-log', icon: History, superuserOnly: true },
 ];

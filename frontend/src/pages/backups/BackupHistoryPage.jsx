@@ -1,6 +1,4 @@
-import { useNavigate } from 'react-router-dom';
 import { Archive } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useBackupHistory } from '../../hooks/useBackups';
 import Table from '../../components/ui/Table';
 import Badge from '../../components/ui/Badge';
@@ -42,16 +40,8 @@ const columns = [
 ];
 
 const BackupHistoryPage = () => {
-    const { user } = useAuth();
-    const navigate = useNavigate();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const { data, meta, loading, error, page, setPage, refetch } = useBackupHistory();
-
-    if (!isAdmin) {
-        navigate('/dashboard');
-        return null;
-    }
 
     return (
         <div className="space-y-6">

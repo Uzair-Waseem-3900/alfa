@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
     DatabaseBackup, HardDrive, Download, Cloud, RefreshCw,
@@ -69,7 +69,6 @@ const CARDS = [
 const BackupPage = () => {
     const { user } = useAuth();
     const { toast } = useToast();
-    const navigate = useNavigate();
     const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const { data: stats, loading: statsLoading, refetch: refetchStats } = useBackupStats();
@@ -77,10 +76,8 @@ const BackupPage = () => {
     const [result, setResult] = useState(RESULT_INITIAL);
     const [confirmCard, setConfirmCard] = useState(null);
 
-    if (!isAdmin) {
-        navigate('/dashboard');
-        return null;
-    }
+    // Downloads contain the whole database, so only admins get them.
+    const cards = isAdmin ? CARDS : CARDS.filter((card) => !card.isDownload);
 
     const executeBackup = async (card) => {
         setRunningKey(card.key);
@@ -130,7 +127,7 @@ const BackupPage = () => {
                     <div>
                         <h1 className="text-3xl font-bold text-neutral-900">Backups</h1>
                         <p className="text-neutral-500 mt-1">
-                            Create a full or incremental backup, locally or to a remote database.
+                            Create a full or incremental backup{isAdmin ? ', locally or' : ''} to a remote database.
                         </p>
                     </div>
                 </div>
@@ -167,7 +164,7 @@ const BackupPage = () => {
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {CARDS.map((card) => {
+                {cards.map((card) => {
                     const Icon = card.icon;
                     const isRunning = runningKey === card.key;
                     return (

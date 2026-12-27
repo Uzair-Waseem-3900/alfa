@@ -3,10 +3,11 @@ from rest_framework.permissions import BasePermission
 
 class IsAdminOrSuperuser(BasePermission):
     """
-    Full access for admins (is_staff=True) and superusers.
-    Normal users have zero access to the backups app.
+    Admins (is_staff=True) and superusers. Guards the local backup downloads,
+    which contain the whole database. Remote backups, stats and history are
+    open to any logged-in user.
     """
-    message = "Only admins or superusers can access backups."
+    message = "Only admins or superusers can download backups."
 
     def has_permission(self, request, view):
         return bool(

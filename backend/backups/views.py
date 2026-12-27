@@ -1,4 +1,5 @@
 from rest_framework import generics, status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,7 +17,7 @@ class BackupFlowStatsView(APIView):
     GET /api/backups/stats/
     Just the two watermarks — when the last local/remote backup ran.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         serializer = BackupFlowStatsSerializer(get_backup_flow_stats())
@@ -28,7 +29,7 @@ class BackupHistoryListView(generics.ListAPIView):
     GET /api/backups/history/
     Every backup run ever attempted, newest first — global default pagination.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = BackupHistorySerializer
 
     def get_queryset(self):
@@ -80,7 +81,7 @@ class _RemoteBackupView(APIView):
     Shared body for both remote backup endpoints — writes the collected
     data directly into the configured remote Postgres (Supabase/Neon).
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     backup_type = None  # set by subclass
 
     def post(self, request):

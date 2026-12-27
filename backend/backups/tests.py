@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
-from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
 from users.models import User
 
@@ -326,8 +326,36 @@ class BackupHistoryListPermissionTests(TestCase):
         self.assertEqual(len(response.data["results"]), 2)
         self.assertEqual(response.data["results"][0]["backup_type"], "incremental")
 
-    def test_normal_user_gets_403(self):
+    def test_normal_user_can_view_history(self):
         request = APIRequestFactory().get("/api/backups/history/")
         force_authenticate(request, user=make_normal_user())
         response = BackupHistoryListView.as_view()(request)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+
+
+class NormalUserBackupAccessTests(TestCase):
+    """Remote backup only: no file with the database ever reaches a normal user."""
+
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(make_normal_user())
+
+    def test_remote_backup_stats_and_history_allowed(self):
+        summary = {
+            "backup_type": "full", "covers_from": None, "covers_to": timezone.now(),
+            "row_count": 0, "models": [], "schema_migrated": False,
+        }
+        # The real remote database is never touched from a test.
+        with patch("backups.views.remote_backup_configured", return_value=True), \
+             patch("backups.views.run_remote_backup", return_value=summary) as run:
+            for kind in ("full", "incremental"):
+                self.assertEqual(self.api.post(f"/api/backups/{kind}/remote/").status_code, 200, kind)
+        self.assertEqual([c.kwargs["backup_type"] for c in run.call_args_list], ["full", "incremental"])
+        for url in ("/api/backups/stats/", "/api/backups/history/"):
+            self.assertEqual(self.api.get(url).status_code, 200, url)
+
+    def test_downloads_stay_blocked(self):
+        with patch("backups.views.run_local_backup") as run:
+            for kind in ("full", "incremental"):
+                self.assertEqual(self.api.post(f"/api/backups/{kind}/local/").status_code, 403, kind)
+        run.assert_not_called()

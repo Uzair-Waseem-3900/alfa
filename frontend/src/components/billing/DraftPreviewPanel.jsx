@@ -104,16 +104,20 @@ const DraftPreviewPanel = ({ preview }) => {
                     <span>Grand Total</span>
                     <span className="text-primary-600">{grandTotal.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-sm pt-1">
-                    <span className="text-neutral-500">Total COGS</span>
-                    <span className="font-medium">{totalCogs.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                    <span className="text-neutral-500 inline-flex items-center gap-1">
-                        <TrendingUp className="w-3.5 h-3.5" /> Gross Profit
-                    </span>
-                    <span className="font-medium text-success-600">{grossProfit.toFixed(2)}</span>
-                </div>
+                {preview.total_cogs !== undefined && (
+                    <>
+                        <div className="flex justify-between text-sm pt-1">
+                            <span className="text-neutral-500">Total COGS</span>
+                            <span className="font-medium">{totalCogs.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                            <span className="text-neutral-500 inline-flex items-center gap-1">
+                                <TrendingUp className="w-3.5 h-3.5" /> Gross Profit
+                            </span>
+                            <span className="font-medium text-success-600">{grossProfit.toFixed(2)}</span>
+                        </div>
+                    </>
+                )}
             </div>
 
             <p className="text-xs text-neutral-400 mt-4 italic">

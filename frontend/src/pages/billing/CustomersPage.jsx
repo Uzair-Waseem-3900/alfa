@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Filter as FilterIcon, X } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useBillingCRUD } from '../../hooks/useBilling';
 import { billingApi } from '../../services/billingApi';
 import { useToast } from '../../context/ToastContext';
@@ -25,8 +24,6 @@ const TIER_TABS = [
 ];
 
 const CustomersPage = () => {
-    const { user } = useAuth();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
     const navigate = useNavigate();
     const { toast } = useToast();
 
@@ -128,17 +125,15 @@ const CustomersPage = () => {
                     <h1 className="text-3xl font-bold text-neutral-900">Customers</h1>
                     <p className="text-neutral-500 mt-1">Manage customers and view their outstanding</p>
                 </div>
-                {isAdmin && (
-                    <Button
-                        onClick={() => {
-                            setEditingCustomer(null);
-                            setShowModal(true);
-                        }}
-                        icon={Plus}
-                    >
-                        Add Customer
-                    </Button>
-                )}
+                <Button
+                    onClick={() => {
+                        setEditingCustomer(null);
+                        setShowModal(true);
+                    }}
+                    icon={Plus}
+                >
+                    Add Customer
+                </Button>
             </div>
 
             <Card className="p-4 sm:p-5" hover={false}>
@@ -195,7 +190,6 @@ const CustomersPage = () => {
                         onRowClick={handleRowClick}
                         onEdit={handleEdit}
                         onDelete={(id) => setDeleteConfirm(id)}
-                        isAdmin={isAdmin}
                     />
                 </div>
             </Card>

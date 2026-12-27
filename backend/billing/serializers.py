@@ -26,7 +26,36 @@ def _is_staff_request(context) -> bool:
 # Draft preview helper — pure read, zero DB writes
 # ---------------------------------------------------------------------------
 
-def _build_draft_preview(invoice: Invoice) -> dict | None:
+def _load_draft_stock(invoices) -> tuple[dict, dict]:
+    """
+    Stock batches and draft reservations for every draft among `invoices`,
+    in two queries total however many invoices there are.
+    """
+    from purchases.models import PurchaseItem
+
+    from .selectors import get_reserved_quantities_for_products
+
+    product_ids = list({
+        item.product_id
+        for invoice in invoices if invoice.status == Invoice.Status.DRAFT
+        for item in invoice.items.all()
+    })
+    if not product_ids:
+        return {}, {}
+
+    batches_by_product = {}
+    for batch in (
+        PurchaseItem.objects
+        .filter(product_id__in=product_ids, is_deleted=False, remaining_quantity__gt=0)
+        .order_by("created_at")
+    ):
+        batches_by_product.setdefault(batch.product_id, []).append(batch)
+
+    # Includes each invoice's own lines; _build_draft_preview subtracts them.
+    return batches_by_product, get_reserved_quantities_for_products(product_ids=product_ids)
+
+
+def _build_draft_preview(invoice: Invoice, *, include_costs: bool, draft_stock: tuple) -> dict | None:
     """
     Computes a live price preview for DRAFT invoices only.
     Reads current rate list price and oldest available purchase cost (FIFO peek).
@@ -36,10 +65,6 @@ def _build_draft_preview(invoice: Invoice) -> dict | None:
     if invoice.status != Invoice.Status.DRAFT:
         return None
 
-    from purchases.models import PurchaseItem
-
-    from .selectors import get_reserved_quantities_for_products
-
     preview_items     = []
     total_subtotal    = Decimal("0")
     total_cogs        = Decimal("0")
@@ -47,30 +72,10 @@ def _build_draft_preview(invoice: Invoice) -> dict | None:
     has_missing_stock = False
 
     items = list(invoice.items.all())
-
-    # One batches query for the whole invoice instead of one per line item,
-    # grouped per product in Python. Same filter and created_at ordering as
-    # the old per-item query, so per-product batch order (and therefore the
-    # peeked cost) is identical.
-    batches_by_product = {}
-    all_batches = (
-        PurchaseItem.objects
-        .filter(
-            product_id__in=[item.product_id for item in items],
-            is_deleted=False,
-            remaining_quantity__gt=0,
-        )
-        .order_by("created_at")
-    )
-    for batch in all_batches:
-        batches_by_product.setdefault(batch.product_id, []).append(batch)
-
-    # One reservation query for the whole invoice instead of one per line
-    # item — same "batch it, don't loop it" shape as batches_by_product
-    # above.
-    reserved_by_product = get_reserved_quantities_for_products(
-        product_ids=[item.product_id for item in items], exclude_invoice_id=invoice.id,
-    )
+    batches_by_product, reserved_by_all_drafts = draft_stock
+    own_quantity = {}
+    for item in items:
+        own_quantity[item.product_id] = own_quantity.get(item.product_id, 0) + item.quantity
 
     for item in items:
         product = item.product
@@ -90,7 +95,7 @@ def _build_draft_preview(invoice: Invoice) -> dict | None:
         # disagrees with the inline "Available Qty" tile shown while
         # picking a product. See billing.services._validate_stock's
         # identical check_draft_reservations logic.
-        reserved_by_others = reserved_by_product.get(product.id, 0)
+        reserved_by_others = reserved_by_all_drafts.get(product.id, 0) - own_quantity[product.id]
         available_qty  = physical_qty - reserved_by_others
         qty_to_consume = item.quantity
         remaining      = qty_to_consume
@@ -128,7 +133,7 @@ def _build_draft_preview(invoice: Invoice) -> dict | None:
             line_total = line_cogs = line_profit = None
 
         p = Decimal("0.0001")
-        preview_items.append({
+        preview_item = {
             "invoice_item_id"    : item.id,
             "product_name"       : product.name,
             "product_code"       : product.code,
@@ -141,10 +146,14 @@ def _build_draft_preview(invoice: Invoice) -> dict | None:
             "line_profit"        : str(line_profit.quantize(p)) if line_profit is not None else None,
             "rate_missing"       : selling_price is None,
             "stock_insufficient" : not stock_ok,
-        })
+        }
+        if not include_costs:
+            for field in InvoiceItemReadSerializer._STAFF_ONLY_FIELDS:
+                preview_item.pop(field, None)
+        preview_items.append(preview_item)
 
     p = Decimal("0.0001")
-    return {
+    preview = {
         "items"        : preview_items,
         "subtotal"     : str(total_subtotal.quantize(p)),
         "total_cogs"   : str(total_cogs.quantize(p)),
@@ -155,6 +164,10 @@ def _build_draft_preview(invoice: Invoice) -> dict | None:
         },
         "note": "Preview only — no stock reserved, no prices committed. Confirm to finalise.",
     }
+    if not include_costs:
+        for field in InvoiceReadSerializer._STAFF_ONLY_FIELDS:
+            preview.pop(field, None)
+    return preview
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +387,15 @@ class InvoiceSummarySerializer(serializers.Serializer):
     total_outstanding = serializers.DecimalField(max_digits=20, decimal_places=4)
 
 
+class InvoiceReadListSerializer(serializers.ListSerializer):
+    """Loads the draft preview's stock data once for the whole page."""
+
+    def to_representation(self, data):
+        invoices = list(data)
+        self.context["draft_stock"] = _load_draft_stock(invoices)
+        return super().to_representation(invoices)
+
+
 class InvoiceReadSerializer(serializers.ModelSerializer):
     customer               = CustomerReadSerializer(read_only=True)
     items                  = InvoiceItemReadSerializer(many=True, read_only=True)
@@ -388,6 +410,7 @@ class InvoiceReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Invoice
+        list_serializer_class = InvoiceReadListSerializer
         fields = [
             "id", "bill_number", "customer", "status",
             "payment_type", "advance_amount", "payment_due_date",
@@ -427,7 +450,14 @@ class InvoiceReadSerializer(serializers.ModelSerializer):
         )
 
     def get_draft_preview(self, obj):
-        return _build_draft_preview(obj)
+        if obj.status != Invoice.Status.DRAFT:
+            return None
+        draft_stock = self.context.get("draft_stock") if self.parent else None
+        return _build_draft_preview(
+            obj,
+            include_costs=_is_staff_request(self.context),
+            draft_stock=draft_stock or _load_draft_stock([obj]),
+        )
 
     def get_print_preview(self, obj):
         # Draft only — a confirmed invoice's real items/grand_total (already

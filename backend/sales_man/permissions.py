@@ -1,11 +1,10 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 
 class IsAdminOrSuperuser(BasePermission):
     """
     Full access for admins (is_staff=True) and superusers.
-    Used for every endpoint in this app — sales man management is
-    admin/superuser only.
+    Used for sales man management, which is admin/superuser only.
     """
     message = "Only admins or superusers can perform this action."
 
@@ -15,3 +14,16 @@ class IsAdminOrSuperuser(BasePermission):
             and request.user.is_authenticated
             and request.user.is_staff
         )
+
+
+class IsAdminOrSuperuserOrReadOnly(BasePermission):
+    """
+    Any authenticated user may read the two dropdown sources behind the
+    billing Sales Man filter; writes stay admin/superuser only.
+    """
+    message = "Only admins or superusers can perform this action."
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        return request.method in SAFE_METHODS or request.user.is_staff

@@ -2,7 +2,7 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 
 from .mixins import AllocationsListMixin
-from .permissions import IsAdminOrSuperuser
+from .permissions import IsAdminOrSuperuser, IsAdminOrSuperuserOrReadOnly
 from .selectors import (
     get_account_transfer_by_id,
     get_all_account_transfers,
@@ -14,6 +14,7 @@ from .serializers import (
     AccountTransferReadSerializer,
     AccountTransferWriteSerializer,
     PaymentAllocationReadSerializer,
+    PaymentMethodOptionSerializer,
     PaymentMethodReadSerializer,
     PaymentMethodWriteSerializer,
 )
@@ -31,10 +32,12 @@ class PaymentMethodListCreateView(generics.ListCreateAPIView):
     Filter params for GET:
         search
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrSuperuserOrReadOnly]
 
     def get_serializer_class(self):
-        return PaymentMethodWriteSerializer if self.request.method == "POST" else PaymentMethodReadSerializer
+        if self.request.method == "POST":
+            return PaymentMethodWriteSerializer
+        return PaymentMethodReadSerializer if self.request.user.is_staff else PaymentMethodOptionSerializer
 
     def get_queryset(self):
         return get_all_payment_methods(search=self.request.query_params.get("search"))

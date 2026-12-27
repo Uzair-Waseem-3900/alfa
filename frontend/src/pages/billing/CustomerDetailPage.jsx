@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { TrendingUp, FileText, ArrowRight } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { billingApi } from '../../services/billingApi';
 import { extractErrorMessage } from '../../utils/errorMessage';
 import BackLink from '../../components/ui/BackLink';
@@ -21,8 +20,6 @@ const money = (value) => {
 
 const CustomerDetailPage = () => {
     const { id } = useParams();
-    const { user } = useAuth();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const [customer, setCustomer] = useState(null);
     const [outstandingSummary, setOutstandingSummary] = useState(null);

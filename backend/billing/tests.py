@@ -1457,7 +1457,7 @@ class RecoveryTests(BillingTestBase):
 
     # ---- permissions -------------------------------------------------------
 
-    def test_normal_user_is_forbidden_everywhere(self):
+    def test_normal_user_is_allowed(self):
         normal = make_normal_user()
         for view, method, url in [
             (RecoveryStateView, "get", "/billing/recovery/"),
@@ -1466,8 +1466,7 @@ class RecoveryTests(BillingTestBase):
             (RecoveryRecordListView, "get", "/billing/recovery/records/"),
         ]:
             with self.subTest(url=url):
-                self.assertEqual(self._call(view, method, user=normal, url=url).status_code, 403)
-        self.assertFalse(self._state().is_active)
+                self.assertEqual(self._call(view, method, user=normal, url=url).status_code, 200)
 
     def test_unauthenticated_is_rejected(self):
         request = self.factory.get("/billing/recovery/")
@@ -1518,16 +1517,17 @@ class RecoveryTests(BillingTestBase):
 
 
 class BillingPermissionTests(BillingTestBase):
-    def test_normal_user_cannot_confirm_invoice(self):
+    def test_normal_user_can_confirm_invoice(self):
         product = self.make_stocked_product()
         invoice = create_invoice(
             customer_id=self.customer.id,
             items=[{"product_id": product.id, "quantity": 1}], user=self.admin,
         )
         request = self.factory.post(f"/billing/invoices/{invoice.id}/confirm/")
+        self.allocate_invoice_items(invoice)
         force_authenticate(request, user=make_normal_user())
         response = InvoiceConfirmView.as_view()(request, pk=invoice.id)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
 
 
 class InvoiceAdvancePaymentTests(BillingTestBase):
@@ -1894,7 +1894,7 @@ class InvoiceDueDateTests(BillingTestBase):
         )
         force_authenticate(request, user=make_normal_user())
         response = InvoiceDueDateUpdateView.as_view()(request, pk=invoice.id)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
 
 
 class CustomerTierFilterTests(BillingTestBase):

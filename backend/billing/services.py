@@ -381,8 +381,13 @@ def _recalculate_invoice_totals(invoice: Invoice) -> None:
     ])
 
 
-def _raise_invoice_discount_too_high(*, amount: Decimal, gross_profit: Decimal) -> None:
+def _raise_invoice_discount_too_high(*, amount: Decimal, gross_profit: Decimal, user) -> None:
     from rest_framework.exceptions import ValidationError
+    if not user.is_staff:
+        # The allowed maximum IS the gross profit — never tell a normal user.
+        raise ValidationError({
+            "invoice_discount_value": f"Invoice discount Rs {amount:,.2f} is too high for this invoice. Reduce it.",
+        })
     max_allowed = max(gross_profit, Decimal("0"))
     raise ValidationError({
         "invoice_discount_value": (
@@ -392,7 +397,7 @@ def _raise_invoice_discount_too_high(*, amount: Decimal, gross_profit: Decimal) 
     })
 
 
-def _validate_invoice_discount_for_draft(*, validated_items, discount_type: str, discount_value: Decimal) -> None:
+def _validate_invoice_discount_for_draft(*, validated_items, discount_type: str, discount_value: Decimal, user) -> None:
     """
     Draft-time check that the whole-invoice discount does not exceed the
     invoice's gross profit (tax-inclusive line totals after item-level
@@ -442,7 +447,7 @@ def _validate_invoice_discount_for_draft(*, validated_items, discount_type: str,
         pre_discount_total=totals["grand_total"],
     )
     if amount > totals["gross_profit"]:
-        _raise_invoice_discount_too_high(amount=amount, gross_profit=totals["gross_profit"])
+        _raise_invoice_discount_too_high(amount=amount, gross_profit=totals["gross_profit"], user=user)
 
 
 # ---------------------------------------------------------------------------
@@ -716,7 +721,7 @@ def create_invoice(
 
     _validate_invoice_discount_for_draft(
         validated_items=validated_items,
-        discount_type=invoice_discount_type, discount_value=invoice_discount_value,
+        discount_type=invoice_discount_type, discount_value=invoice_discount_value, user=user,
     )
 
     invoice = Invoice.objects.create(
@@ -796,12 +801,20 @@ def update_invoice_items(
     update_invoice_due_date for that path).
     """
     from purchases.selectors import get_product_by_id
-    from rest_framework.exceptions import ValidationError
+    from rest_framework.exceptions import PermissionDenied, ValidationError
 
     invoice = get_invoice_by_id(invoice_id)
 
     if invoice.status != Invoice.Status.DRAFT:
         raise ValidationError({"status": "Only draft invoices can be edited."})
+
+    # Removing or lowering a recorded advance deletes money already received,
+    # which only admins may do. Adding or raising one is open to everyone.
+    if not user.is_staff and invoice.payment_type == "advance" and invoice.advance_amount > 0:
+        if (payment_type or invoice.payment_type) != "advance" or (
+            advance_amount is not None and advance_amount < invoice.advance_amount
+        ):
+            raise PermissionDenied("Only admins or superusers can remove or reduce an advance payment.")
 
     if not items:
         raise ValidationError({"items": "At least one item is required."})
@@ -831,7 +844,7 @@ def update_invoice_items(
         invoice.invoice_discount_value = invoice_discount_value
     _validate_invoice_discount_for_draft(
         validated_items=validated_items,
-        discount_type=invoice.invoice_discount_type, discount_value=invoice.invoice_discount_value,
+        discount_type=invoice.invoice_discount_type, discount_value=invoice.invoice_discount_value, user=user,
     )
 
     # Replace all existing items
@@ -964,11 +977,17 @@ def set_return_item_shelf_allocations(*, return_item_id: int, allocations: list[
 
 @transaction.atomic
 def delete_invoice(*, invoice_id: int, user) -> None:
-    """Only DRAFT invoices can be deleted. Refunds advance payment if applicable."""
-    from rest_framework.exceptions import ValidationError
+    """
+    Only DRAFT invoices can be deleted. Refunds advance payment if applicable,
+    so a draft holding an advance can only be deleted by an admin.
+    """
+    from rest_framework.exceptions import PermissionDenied, ValidationError
     invoice = get_invoice_by_id(invoice_id)
     if invoice.status != Invoice.Status.DRAFT:
         raise ValidationError({"status": "Only draft invoices can be deleted."})
+
+    if not user.is_staff and invoice.payment_type == "advance" and invoice.advance_amount > 0:
+        raise PermissionDenied("Only admins or superusers can delete a draft that has an advance payment.")
 
     # Refund advance if this was an advance invoice
     if invoice.payment_type == "advance" and invoice.advance_amount > 0:
@@ -1271,7 +1290,7 @@ def confirm_invoice(*, invoice_id: int, user) -> Invoice:
     )
     if invoice.invoice_discount_amount > pre_discount_total - confirmed_cogs:
         _raise_invoice_discount_too_high(
-            amount=invoice.invoice_discount_amount, gross_profit=pre_discount_total - confirmed_cogs,
+            amount=invoice.invoice_discount_amount, gross_profit=pre_discount_total - confirmed_cogs, user=user,
         )
     _recalculate_invoice_totals(invoice)  # also persists invoice_discount_amount
 

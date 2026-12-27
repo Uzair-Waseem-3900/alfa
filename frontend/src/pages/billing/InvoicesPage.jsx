@@ -238,7 +238,6 @@ const InvoicesPage = () => {
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                         showSalesManFilters
-                        showSalesMan={isAdmin}
                     />
                 )}
 

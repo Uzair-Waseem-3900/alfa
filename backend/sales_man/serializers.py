@@ -34,6 +34,15 @@ class SalesManReadSerializer(serializers.ModelSerializer):
         ]
 
 
+class SalesManOptionSerializer(serializers.ModelSerializer):
+    """What a normal user sees — filter dropdown only."""
+
+    class Meta:
+        model = SalesMan
+        fields = ["id", "name"]
+        read_only_fields = fields
+
+
 class SalesManWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = SalesMan

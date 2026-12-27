@@ -310,7 +310,7 @@ const ReturnDetailPage = () => {
         );
     }
 
-    const isPendingAdmin = returnItem.status === 'pending' && isAdmin;
+    const isPending = returnItem.status === 'pending';
 
     return (
         <div className="space-y-6">
@@ -334,7 +334,7 @@ const ReturnDetailPage = () => {
                         </div>
                     </div>
                 </div>
-                {isPendingAdmin && (
+                {isPending && (
                     <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" onClick={() => setShowEditForm(true)} icon={Pencil}>
                             Edit

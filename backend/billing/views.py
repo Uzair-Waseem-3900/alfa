@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from payment_methods.mixins import AllocationsListMixin
 
 from .models import Invoice
-from .permissions import IsAdminOrSuperuser, IsAdminOrSuperuserOrReadOnly, IsAuthenticated
+from .permissions import IsAdminOrSuperuserOrReadOnly, IsAuthenticated
 from .selectors import (
     INVOICE_SUMMARY_SCOPES,
     get_all_customers,
@@ -324,11 +324,11 @@ class InvoiceRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
 
 class InvoiceDueDateUpdateView(generics.GenericAPIView):
     """
-    PATCH /billing/invoices/<pk>/due-date/   — admin/superuser only.
+    PATCH /billing/invoices/<pk>/due-date/   — all authenticated.
     Edits a CONFIRMED invoice's due date at any time (e.g. extending an
     overdue invoice). Immediately re-runs the customer's credit score.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class = InvoiceDueDateUpdateSerializer
 
     def patch(self, request, *args, **kwargs):
@@ -343,16 +343,15 @@ class InvoiceDueDateUpdateView(generics.GenericAPIView):
 
 
 # ---------------------------------------------------------------------------
-# Confirm Invoice (admin/superuser only)
+# Confirm Invoice
 # ---------------------------------------------------------------------------
 
 class InvoiceConfirmView(generics.UpdateAPIView):
     """
     POST /billing/invoices/<pk>/confirm/
     Confirms a draft — releases stock, runs FIFO, snapshots prices.
-    Admin + superuser only.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -368,9 +367,9 @@ class InvoiceSettleView(generics.UpdateAPIView):
     """
     POST /billing/invoices/<pk>/settle/
     Writes off the invoice's remaining balance and marks it paid — no cash is
-    received or recorded. Permanent. Admin + superuser only.
+    received or recorded. Permanent.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -388,7 +387,7 @@ class PaymentListCreateView(generics.ListCreateAPIView):
     GET  /billing/invoices/<invoice_id>/payments/
     POST /billing/invoices/<invoice_id>/payments/
     """
-    permission_classes = [IsAdminOrSuperuserOrReadOnly]
+    permission_classes = [IsAuthenticated]
 
     def get_serializer_class(self):
         return PaymentWriteSerializer if self.request.method == "POST" else PaymentReadSerializer
@@ -438,9 +437,10 @@ class PaymentDestroyView(generics.RetrieveDestroyAPIView):
            through the /billing/payments/ search list — see
            PaymentDetailPage.jsx, which used to fetch up to 500 rows and
            find() client-side just to open one payment).
-    DELETE /billing/payments/<pk>/  — soft-deletes a payment. Admin + superuser only.
+    DELETE /billing/payments/<pk>/  — soft-deletes a payment. Admin + superuser only
+           (GET is open to all authenticated users).
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrSuperuserOrReadOnly]
     serializer_class    = PaymentReadSerializer
 
     def get_object(self):
@@ -452,7 +452,7 @@ class PaymentDestroyView(generics.RetrieveDestroyAPIView):
 
 
 # ---------------------------------------------------------------------------
-# Recovery tracking (admin + superuser only)
+# Recovery tracking
 # ---------------------------------------------------------------------------
 
 class RecoveryStateView(generics.RetrieveAPIView):
@@ -461,7 +461,7 @@ class RecoveryStateView(generics.RetrieveAPIView):
     Whether recovery is active, since when, and the running total + count —
     all stored fields, O(1).
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = RecoveryStateSerializer
 
     def get_object(self):
@@ -473,7 +473,7 @@ class RecoveryStartView(generics.UpdateAPIView):
     POST /billing/recovery/start/
     Starts the single business-wide recovery session (400 if already active).
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     http_method_names  = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -487,7 +487,7 @@ class RecoveryStopView(generics.UpdateAPIView):
     Stops recovery and permanently deletes all recovery records. Invoice
     payments are not touched (400 if recovery isn't active).
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     http_method_names  = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -501,7 +501,7 @@ class RecoveryRecordListView(generics.ListAPIView):
     Paginated details of the active session: customer name, bill number,
     amount — newest first.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = RecoveryRecordSerializer
 
     def get_queryset(self):
@@ -545,9 +545,8 @@ class ReturnAcceptView(generics.UpdateAPIView):
     """
     POST /billing/returns/<pk>/accept/
     Accepts a pending return — reverses FIFO, restores inventory, credits balance.
-    Admin + superuser only.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -564,7 +563,7 @@ class ReturnRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
     DELETE /billing/returns/<pk>/  — cancel / soft delete (PENDING only)
     Same permission level as creating a return (IsAuthenticated) — editing/
     cancelling your own not-yet-effective return request is no more
-    sensitive than creating one; accepting it is the admin-gated action.
+    sensitive than creating one.
     """
     permission_classes = [IsAuthenticated]
     http_method_names  = ["get", "patch", "delete"]
@@ -804,8 +803,9 @@ class InvoicePrintView(APIView):
     GET /billing/invoices/<pk>/print/?is_draft=true|false
 
     Streams the PDF directly to the client — nothing saved to disk.
-    - is_draft=true  → shows DRAFT watermark (all authenticated users)
-    - is_draft=false → clean invoice (admin/superuser only)
+    - is_draft=true  → shows DRAFT watermark
+    - is_draft=false → clean invoice
+    Both are available to all authenticated users.
 
     Browser/Postman receives the PDF bytes; print dialog is triggered
     client-side by setting Content-Disposition: inline.
@@ -814,13 +814,6 @@ class InvoicePrintView(APIView):
 
     def get(self, request, pk):
         is_draft_param = request.query_params.get("is_draft", "false").lower() == "true"
-
-        # Normal users can ONLY print draft-watermarked version
-        if not is_draft_param and not request.user.is_staff:
-            return Response(
-                {"detail": "Normal users can only print the draft version."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
 
         pdf_bytes, filename = generate_invoice_pdf_bytes(
             invoice_id=pk,
@@ -836,7 +829,6 @@ class InvoiceSavePDFView(generics.CreateAPIView):
     """
     POST /billing/invoices/<pk>/pdf/save/
     Saves the PDF to disk and creates a SavedInvoicePDF record.
-    Admin + superuser only.
 
     Body:
         file_name : string (optional, defaults to bill number)
@@ -844,7 +836,7 @@ class InvoiceSavePDFView(generics.CreateAPIView):
 
     Returns the SavedInvoicePDF record with file_url.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = SavePDFRequestSerializer
 
     def create(self, request, pk):
@@ -872,9 +864,9 @@ class InvoiceSavePDFView(generics.CreateAPIView):
 class InvoiceSavedPDFListView(generics.ListAPIView):
     """
     GET /billing/invoices/<pk>/pdf/
-    Lists all saved PDFs for an invoice. Admin + superuser only.
+    Lists all saved PDFs for an invoice.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
     serializer_class   = SavedInvoicePDFSerializer
 
     def get_queryset(self):
@@ -890,9 +882,8 @@ class SavedPDFDeleteView(generics.DestroyAPIView):
     """
     DELETE /billing/pdf/<saved_pdf_id>/
     Soft-deletes the record and removes the file from disk.
-    Admin + superuser only.
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAuthenticated]
 
     def destroy(self, request, saved_pdf_id):
         delete_saved_pdf(saved_pdf_id=saved_pdf_id, user=request.user)

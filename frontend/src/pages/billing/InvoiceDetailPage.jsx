@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { extractErrorMessage } from '../../utils/errorMessage';
-import { creditScoreColorClass, describeAutoAllocatedShelves } from '../../utils/helpers';
+import { creditScoreColorClass, describeAutoAllocatedShelves, hasAdvancePayment } from '../../utils/helpers';
 import { billingApi } from '../../services/billingApi';
 import BackLink from '../../components/ui/BackLink';
 import Button from '../../components/ui/Button';
@@ -550,7 +550,7 @@ const InvoiceDetailPage = () => {
     }
 
     const isDraft = invoice.status === 'draft';
-    const canManage = !isDraft && isAdmin;
+    const canManage = !isDraft;
     // A draft has no stored discount amount/percent yet — they come from
     // print_preview (the same backend calc the PDF uses); confirmed invoices
     // read the stored values.
@@ -563,9 +563,9 @@ const InvoiceDetailPage = () => {
 
     const tabs = [
         { value: 'items', label: 'Items', count: invoice.items?.length ?? 0 },
-        ...(isAdmin ? [{ value: 'payments', label: 'Payments', count: payments.length }] : []),
+        { value: 'payments', label: 'Payments', count: payments.length },
         { value: 'returns', label: 'Returns', count: returns.length },
-        ...(isAdmin ? [{ value: 'pdfs', label: 'Saved PDFs', count: pdfs.length }] : []),
+        { value: 'pdfs', label: 'Saved PDFs', count: pdfs.length },
     ];
 
     const itemsTable = (
@@ -727,7 +727,7 @@ const InvoiceDetailPage = () => {
                         </>
                     )}
 
-                    {!isDraft && invoice.payment_status !== 'paid' && isAdmin && (
+                    {!isDraft && invoice.payment_status !== 'paid' && (
                         <Button variant="secondary" icon={CalendarClock} onClick={() => setShowExtendDueDate(true)}>
                             Extend Due Date
                         </Button>
@@ -738,14 +738,14 @@ const InvoiceDetailPage = () => {
                             <Button variant="secondary" icon={Pencil} onClick={() => navigate(`/billing/invoices/${id}/edit`)}>
                                 Edit
                             </Button>
-                            {isAdmin && (
-                                <Button variant="success" icon={CheckCircle2} onClick={() => setConfirmAction({ type: 'confirmInvoice' })}>
+                            <Button variant="success" icon={CheckCircle2} onClick={() => setConfirmAction({ type: 'confirmInvoice' })}>
                                     Confirm
                                 </Button>
-                            )}
-                            <Button variant="danger" icon={Trash2} onClick={() => setConfirmAction({ type: 'deleteInvoice' })}>
+                            {(isAdmin || !hasAdvancePayment(invoice)) && (
+                                <Button variant="danger" icon={Trash2} onClick={() => setConfirmAction({ type: 'deleteInvoice' })}>
                                 Delete
                             </Button>
+                            )}
                         </>
                     )}
                 </div>
@@ -897,7 +897,7 @@ const InvoiceDetailPage = () => {
                             >
                                 {activeTab === 'items' && itemsTable}
 
-                                {activeTab === 'payments' && isAdmin && (
+                                {activeTab === 'payments' && (
                                     secondaryLoading
                                         ? <LoadingSpinner />
                                         : (
@@ -916,12 +916,11 @@ const InvoiceDetailPage = () => {
                                             <ReturnList
                                                 returns={returns}
                                                 onAccept={(returnId) => setConfirmAction({ type: 'acceptReturn', id: returnId })}
-                                                isAdmin={isAdmin}
                                             />
                                         )
                                 )}
 
-                                {activeTab === 'pdfs' && isAdmin && (
+                                {activeTab === 'pdfs' && (
                                     secondaryLoading ? (
                                         <LoadingSpinner />
                                     ) : pdfs.length === 0 ? (

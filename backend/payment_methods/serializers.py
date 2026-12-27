@@ -16,6 +16,15 @@ class PaymentMethodReadSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class PaymentMethodOptionSerializer(serializers.ModelSerializer):
+    """What a normal user sees — no balance or account number."""
+
+    class Meta:
+        model  = PaymentMethod
+        fields = ["id", "name", "is_protected"]
+        read_only_fields = fields
+
+
 class PaymentMethodWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model  = PaymentMethod

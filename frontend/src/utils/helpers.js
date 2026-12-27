@@ -79,3 +79,8 @@ export const isReturnPayment = (payment) => {
     return amount < 0 || note.includes('credit note for return') || note.includes('auto credit note');
 };
 
+
+// A draft holding an advance can't be deleted (or the advance lowered) by a
+// normal user — that would remove a recorded payment. Mirrors the backend rule.
+export const hasAdvancePayment = (invoice) =>
+    invoice?.payment_type === 'advance' && parseFloat(invoice?.advance_amount) > 0;

@@ -5,7 +5,7 @@ import { Undo2, PackageOpen } from 'lucide-react';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 
-const ReturnList = ({ returns, onAccept, isAdmin }) => {
+const ReturnList = ({ returns, onAccept }) => {
     if (!returns || returns.length === 0) {
         return (
             <div className="text-center py-6 text-neutral-500">
@@ -76,7 +76,7 @@ const ReturnList = ({ returns, onAccept, isAdmin }) => {
                             )}
                         </div>
                         <div className="flex sm:flex-col items-start sm:items-end gap-2 w-full sm:w-auto flex-shrink-0">
-                            {returnItem.status === 'pending' && isAdmin && (
+                            {returnItem.status === 'pending' && (
                                 <>
                                     {/* Shelf put-away is allocated on the return's own detail page —
                                         this list view stays compact rather than embedding the full
@@ -117,7 +117,6 @@ const ReturnList = ({ returns, onAccept, isAdmin }) => {
 ReturnList.propTypes = {
     returns: PropTypes.array,
     onAccept: PropTypes.func,
-    isAdmin: PropTypes.bool,
 };
 
 export default ReturnList;

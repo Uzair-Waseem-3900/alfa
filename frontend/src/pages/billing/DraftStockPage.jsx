@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ChevronDown, Printer, SlidersHorizontal, X } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { printReport } from '../../utils/print';
 import { extractErrorMessage } from '../../utils/errorMessage';
@@ -38,11 +37,9 @@ const Figure = ({ label, value, boxClass = 'bg-neutral-50', tone = 'text-neutral
 );
 
 const DraftStockPage = () => {
-    const { user } = useAuth();
     const { toast } = useToast();
     const [printing, setPrinting] = useState(false);
     // The sales-man list endpoint is admin-only; everyone else still gets the Link Name select.
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
     const [showFilters, setShowFilters] = useState(false);
     // Bumped on reset so the filter bar remounts with blank selects.
     const [barKey, setBarKey] = useState(0);
@@ -153,7 +150,6 @@ const DraftStockPage = () => {
                     <SalesManReportFilterBar
                         key={barKey}
                         dateFilters={[]}
-                        showSalesMan={isAdmin}
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />

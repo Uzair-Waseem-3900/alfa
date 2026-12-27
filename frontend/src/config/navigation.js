@@ -64,10 +64,10 @@ export const navGroups = [
             { name: 'Customers', path: '/billing/customers', icon: User },
             { name: 'Invoices', path: '/billing/invoices', icon: FileText },
             { name: 'Returns', path: '/billing/returns', icon: Undo2 },
-            { name: 'Payments', path: '/billing/payments', icon: Wallet, adminOnly: true },
-            { name: 'Invoices Outstanding', path: '/billing/invoices/outstanding', icon: BarChart3, adminOnly: true },
+            { name: 'Payments', path: '/billing/payments', icon: Wallet },
+            { name: 'Invoices Outstanding', path: '/billing/invoices/outstanding', icon: BarChart3 },
             { name: 'Due Invoices', path: '/billing/invoices/due', icon: Clock },
-            { name: 'Customer Outstanding', path: '/billing/customers/outstanding', icon: TrendingUp, adminOnly: true },
+            { name: 'Customer Outstanding', path: '/billing/customers/outstanding', icon: TrendingUp },
         ],
     },
     {

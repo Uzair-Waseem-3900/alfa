@@ -125,9 +125,9 @@ class SettleInvoiceTests(SettlementBase):
         self.assertEqual(self.settle(inv).status_code, 200)
 
     def test_rejections(self):
-        # non-admin
+        # non-admin may settle
         inv = self.invoice("500")
-        self.assertEqual(self.settle(inv, user=self.staff).status_code, 403)
+        self.assertEqual(self.settle(inv, user=self.staff).status_code, 200)
         # draft
         self.assertEqual(self.settle(self.invoice("500", status=Invoice.Status.DRAFT)).status_code, 400)
         # fully returned

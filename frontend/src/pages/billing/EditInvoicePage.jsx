@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { Plus, ListPlus, CalendarDays, Wallet, FileWarning } from 'lucide-react';
 import { billingApi } from '../../services/billingApi';
 import { ratesApi } from '../../services/ratesApi';
@@ -25,6 +26,8 @@ const firstMsg = (val) => (Array.isArray(val) ? val[0] : val);
 const EditInvoicePage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
     const { toast } = useToast();
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
@@ -204,11 +207,22 @@ const EditInvoicePage = () => {
         String(formData.advance_amount) !== String(originalAdvance.advance_amount)
     );
 
+    // A normal user may add or raise an advance, never lower or remove one
+    // (the backend enforces this; here it's just not offered).
+    const lockedAdvance = !isAdmin && originalAdvance.payment_type === 'advance'
+        ? parseFloat(originalAdvance.advance_amount) || 0
+        : 0;
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setGeneralError('');
         setFieldErrors({});
         setItemErrors([]);
+
+        if (lockedAdvance > 0 && advanceAmountValue < lockedAdvance) {
+            setFieldErrors({ advance_amount: `The advance can't be lower than Rs. ${lockedAdvance.toFixed(2)}.` });
+            return;
+        }
 
         if (advanceChanged && !isSplitBalanced(advanceAmountValue, methodAllocations)) {
             setGeneralError('Payment method split must add up to the full advance amount.');
@@ -339,6 +353,7 @@ const EditInvoicePage = () => {
                                 { value: 'after_delivery', label: 'After Delivery' },
                             ]}
                             required
+                            disabled={lockedAdvance > 0}
                         />
 
                         {formData.payment_type === 'advance' && (
@@ -346,7 +361,7 @@ const EditInvoicePage = () => {
                                 label="Advance Amount (PKR)"
                                 type="number"
                                 step="0.01"
-                                min="0"
+                                min={lockedAdvance}
                                 icon={Wallet}
                                 value={formData.advance_amount}
                                 onChange={(e) => setFormData(prev => ({ ...prev, advance_amount: e.target.value }))}

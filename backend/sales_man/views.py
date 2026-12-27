@@ -2,11 +2,12 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .permissions import IsAdminOrSuperuser
+from .permissions import IsAdminOrSuperuser, IsAdminOrSuperuserOrReadOnly
 from .selectors import get_all_link_names, get_all_sales_men, get_sales_man_by_id
 from .serializers import (
     SalesManLinkNameCreateSerializer,
     SalesManLinkNameReadSerializer,
+    SalesManOptionSerializer,
     SalesManReadSerializer,
     SalesManWriteSerializer,
 )
@@ -22,10 +23,12 @@ class SalesManListCreateView(generics.ListCreateAPIView):
     GET  /sales-man/sales-men/         — list, ?search= across name/code
     POST /sales-man/sales-men/         — create (admin/superuser only)
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrSuperuserOrReadOnly]
 
     def get_serializer_class(self):
-        return SalesManWriteSerializer if self.request.method == "POST" else SalesManReadSerializer
+        if self.request.method == "POST":
+            return SalesManWriteSerializer
+        return SalesManReadSerializer if self.request.user.is_staff else SalesManOptionSerializer
 
     def get_queryset(self):
         return get_all_sales_men(search=self.request.query_params.get("search"))
@@ -82,7 +85,7 @@ class SalesManLinkNameListCreateView(generics.ListCreateAPIView):
     GET  /sales-man/sales-men/<sales_man_id>/link-names/
     POST /sales-man/sales-men/<sales_man_id>/link-names/  — add a new link name
     """
-    permission_classes = [IsAdminOrSuperuser]
+    permission_classes = [IsAdminOrSuperuserOrReadOnly]
 
     def get_serializer_class(self):
         return SalesManLinkNameCreateSerializer if self.request.method == "POST" else SalesManLinkNameReadSerializer

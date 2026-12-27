@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { billingApi } from '../../services/billingApi';
 import Table from '../../components/ui/Table';
 import SearchBar from '../../components/ui/SearchBar';
@@ -17,8 +16,6 @@ import { usePaginatedList } from '../../hooks/usePaginatedList';
 
 const ReturnsPage = () => {
     const navigate = useNavigate();
-    const { user } = useAuth();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const [searchTerm, setSearchTerm] = useState('');
     const [showFilters, setShowFilters] = useState(false);
@@ -187,7 +184,6 @@ const ReturnsPage = () => {
                     <SalesManReportFilterBar
                         dateFilters={dateFilterConfig}
                         extraSelects={extraSelects}
-                        showSalesMan={isAdmin}
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />

@@ -10,7 +10,7 @@ const TIER_BADGE_VARIANT = {
     poor: 'error',
 };
 
-const CustomerTable = ({ customers, onRowClick, onEdit, onDelete, isAdmin }) => {
+const CustomerTable = ({ customers, onRowClick, onEdit, onDelete }) => {
     const columns = [
         { key: 'code', label: 'Code', width: '110px' },
         { key: 'name', label: 'Name' },
@@ -54,7 +54,7 @@ const CustomerTable = ({ customers, onRowClick, onEdit, onDelete, isAdmin }) => 
             key: 'actions',
             label: 'Actions',
             width: '110px',
-            render: (_, row) => isAdmin && !row.is_deleted && (
+            render: (_, row) => !row.is_deleted && (
                 <div className="flex items-center gap-1">
                     <button
                         onClick={(e) => { e.stopPropagation(); onEdit(row); }}
@@ -95,7 +95,6 @@ CustomerTable.propTypes = {
     onRowClick: PropTypes.func,
     onEdit: PropTypes.func,
     onDelete: PropTypes.func,
-    isAdmin: PropTypes.bool,
 };
 
 export default CustomerTable;

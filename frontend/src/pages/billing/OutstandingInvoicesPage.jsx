@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { AlertTriangle, SlidersHorizontal, X, CircleCheckBig } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { billingApi } from '../../services/billingApi';
 import Table from '../../components/ui/Table';
 import SearchBar from '../../components/ui/SearchBar';
@@ -34,8 +33,6 @@ const urgencyClasses = (num) => {
 
 const OutstandingInvoicesPage = () => {
     const navigate = useNavigate();
-    const { user } = useAuth();
-    const isAdmin = user?.role === 'admin' || user?.role === 'superuser';
 
     const [searchTerm, setSearchTerm] = useState('');
     const [showFilters, setShowFilters] = useState(false);
@@ -159,7 +156,7 @@ const OutstandingInvoicesPage = () => {
             </div>
 
             {/* Own status request + loading — never part of the list's loading gate. */}
-            {isAdmin && <RecoveryPanel />}
+            <RecoveryPanel />
 
             <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row gap-3">

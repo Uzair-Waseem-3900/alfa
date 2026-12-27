@@ -1,3 +1,4 @@
+import { hasAdvancePayment } from '../../utils/helpers';
 import PropTypes from 'prop-types';
 import { Pencil, Trash2, CheckCircle2, Printer, CalendarClock } from 'lucide-react';
 import Table from '../ui/Table';
@@ -84,39 +85,37 @@ const InvoiceTable = ({
                             >
                                 Edit
                             </Button>
-                            <Button
-                                size="sm"
-                                variant="danger"
-                                icon={Trash2}
-                                onClick={(e) => { e.stopPropagation(); onDelete(row.id); }}
-                            >
-                                Delete
-                            </Button>
-                            {isAdmin && (
+                            {(isAdmin || !hasAdvancePayment(row)) && (
                                 <Button
                                     size="sm"
-                                    variant="success"
-                                    icon={CheckCircle2}
-                                    onClick={(e) => { e.stopPropagation(); onConfirm(row.id); }}
+                                    variant="danger"
+                                    icon={Trash2}
+                                    onClick={(e) => { e.stopPropagation(); onDelete(row.id); }}
                                 >
-                                    Confirm
+                                    Delete
                                 </Button>
                             )}
+                            <Button
+                                size="sm"
+                                variant="success"
+                                icon={CheckCircle2}
+                                onClick={(e) => { e.stopPropagation(); onConfirm(row.id); }}
+                            >
+                                Confirm
+                            </Button>
                         </>
                     )}
                     {row.status !== 'draft' && (
                         <>
-                            {isAdmin && (
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    title="Print"
-                                    onClick={(e) => { e.stopPropagation(); onPrint(row.id, false); }}
-                                >
-                                    <Printer className="w-4 h-4 shrink-0" />
-                                </Button>
-                            )}
-                            {isAdmin && row.payment_status !== 'paid' && onExtendDueDate && (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                title="Print"
+                                onClick={(e) => { e.stopPropagation(); onPrint(row.id, false); }}
+                            >
+                                <Printer className="w-4 h-4 shrink-0" />
+                            </Button>
+                            {row.payment_status !== 'paid' && onExtendDueDate && (
                                 <Button
                                     size="sm"
                                     variant="secondary"

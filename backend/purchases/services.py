@@ -677,7 +677,9 @@ def set_default_shelf(*, pk: int, user) -> Shelf:
         return shelf
     try:
         with transaction.atomic():
-            Shelf.objects.filter(is_default=True).update(is_default=False)
+            Shelf.objects.filter(is_default=True).update(
+                is_default=False, updated_by=user, updated_at=timezone.now(),
+            )
             shelf.is_default = True
             shelf.updated_by = user
             shelf.save(update_fields=["is_default", "updated_by", "updated_at"])

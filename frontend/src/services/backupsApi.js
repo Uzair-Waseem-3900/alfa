@@ -47,6 +47,9 @@ export const backupsApi = {
     },
     fullLocal: () => downloadBackupFile('/backups/full/local/'),
     incrementalLocal: () => downloadBackupFile('/backups/incremental/local/'),
-    fullRemote: () => api.post('/backups/full/remote/'),
-    incrementalRemote: () => api.post('/backups/incremental/remote/'),
+    // Remote backups can run well past the shared 30s axios timeout (schema
+    // sync, full load, pruning); timeout: 0 waits until the backend responds,
+    // matching fetch()'s behavior for local backups.
+    fullRemote: () => api.post('/backups/full/remote/', {}, { timeout: 0 }),
+    incrementalRemote: () => api.post('/backups/incremental/remote/', {}, { timeout: 0 }),
 };

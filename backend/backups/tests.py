@@ -359,3 +359,108 @@ class NormalUserBackupAccessTests(TestCase):
             for kind in ("full", "incremental"):
                 self.assertEqual(self.api.post(f"/api/backups/{kind}/local/").status_code, 403, kind)
         run.assert_not_called()
+
+
+class DefaultShelfRemoteBackupTests(TestCase):
+    """Regression tests for uniq_single_default_shelf during remote backups."""
+
+    def setUp(self):
+        self.admin = make_admin()
+
+    def test_set_default_shelf_bumps_updated_at_and_updated_by_on_old_default(self):
+        from purchases.services import create_shelf, set_default_shelf
+
+        shelf_a = create_shelf(name="Shelf A", user=self.admin)
+        shelf_b = create_shelf(name="Shelf B", user=self.admin)
+        self.assertTrue(shelf_a.is_default)
+        self.assertFalse(shelf_b.is_default)
+
+        other_admin = make_admin("admin2@example.com")
+        watermark = timezone.now()
+        set_default_shelf(pk=shelf_b.pk, user=other_admin)
+
+        shelf_a.refresh_from_db()
+        shelf_b.refresh_from_db()
+        self.assertFalse(shelf_a.is_default)
+        self.assertTrue(shelf_b.is_default)
+        self.assertGreater(shelf_a.updated_at, watermark)
+        self.assertEqual(shelf_a.updated_by, other_admin)
+
+        collected = collect_backup_data(since=watermark, as_of=timezone.now())
+        shelf_entry = next(
+            (m for m in collected["manifest_models"] if m["label"] == "purchases.shelf"), None,
+        )
+        self.assertIsNotNone(shelf_entry)
+        self.assertEqual(shelf_entry["count"], 2)
+
+    def test_remote_backup_clears_existing_default_before_writing_shelf_batch(self):
+        from contextlib import nullcontext
+        from purchases.models import Shelf
+        from purchases.services import create_shelf
+        from .services import _base_queryset as real_base_queryset, run_remote_backup
+
+        shelf_a = create_shelf(name="Shelf A", user=self.admin)  # smaller pk, is_default=True
+        create_shelf(name="Shelf B", user=self.admin)  # larger pk, is_default=False
+
+        events = []
+        in_write_loop = {"active": False}
+
+        class FakeRemoteQS:
+            def __init__(self, model):
+                self.model = model
+                self._exclude_pk = None
+                self._filter_kwargs = None
+
+            def using(self, alias):
+                events.append(("using", alias))
+                return self
+
+            def filter(self, **kwargs):
+                self._filter_kwargs = kwargs
+                return self
+
+            def exclude(self, **kwargs):
+                self._exclude_pk = kwargs.get("pk")
+                return self
+
+            def update(self, **kwargs):
+                events.append(("clear", self.model._meta.label_lower, self._filter_kwargs, self._exclude_pk, kwargs))
+                return 1
+
+        def base_qs_side_effect(model):
+            if model is Shelf and in_write_loop["active"]:
+                return FakeRemoteQS(model)
+            return real_base_queryset(model)
+
+        class FakeRemoteConn:
+            def constraint_checks_disabled(self):
+                in_write_loop["active"] = True
+                return nullcontext()
+
+            def check_constraints(self, table_names=None):
+                events.append(("check_constraints", bool(table_names)))
+
+            class ops:
+                @staticmethod
+                def sequence_reset_sql(style, models):
+                    return []
+
+        def fake_write_run(model, run, alias):
+            events.append(("write_run", model._meta.label_lower, alias, [(d.object.pk, getattr(d.object, "is_default", None)) for d in run]))
+
+        with patch("backups.services.remote_backup_configured", return_value=True), \
+             patch("backups.services._ensure_remote_schema_synced", return_value=False), \
+             patch("backups.services.transaction.atomic"), \
+             patch("backups.services._prune_remote_model"), \
+             patch("backups.services._base_queryset", side_effect=base_qs_side_effect), \
+             patch("backups.services.connections", {"backup_remote": FakeRemoteConn()}), \
+             patch("backups.management.commands.restore_full_backup_without_log._write_run", side_effect=fake_write_run):
+            run_remote_backup(backup_type=BackupHistory.BackupType.FULL, user=self.admin)
+
+        clear_idx = next(i for i, e in enumerate(events) if e[0] == "clear")
+        shelf_write_idx = next(i for i, e in enumerate(events) if e[0] == "write_run" and e[1] == "purchases.shelf")
+        self.assertLess(clear_idx, shelf_write_idx)
+        self.assertEqual(
+            events[clear_idx],
+            ("clear", "purchases.shelf", {"is_default": True}, shelf_a.pk, {"is_default": False}),
+        )

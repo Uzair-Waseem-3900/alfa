@@ -4,10 +4,13 @@ from django.db import migrations, models
 def mark_earliest_shelf_default(apps, schema_editor):
     """Existing setups keep working: the earliest live shelf (what
     get_default_shelf() used to return) becomes the default."""
+    db_alias = schema_editor.connection.alias
     Shelf = apps.get_model("purchases", "Shelf")
-    first = Shelf.objects.filter(is_deleted=False).order_by("id").first()
+    if Shelf.objects.using(db_alias).filter(is_default=True).exists():
+        return
+    first = Shelf.objects.using(db_alias).filter(is_deleted=False).order_by("id").first()
     if first is not None:
-        Shelf.objects.filter(pk=first.pk).update(is_default=True)
+        Shelf.objects.using(db_alias).filter(pk=first.pk).update(is_default=True)
 
 
 class Migration(migrations.Migration):

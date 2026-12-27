@@ -2,12 +2,16 @@ import tempfile
 import typing
 import zipfile
 from collections import defaultdict
+from itertools import groupby
 
+import yaml
 from django.apps import apps
 from django.conf import settings
 from django.core import serializers
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management import call_command
+from django.core.management.color import no_style
+from django.core.serializers.python import Deserializer as PythonDeserializer
 from django.db import connections, transaction
 from django.db.migrations.recorder import MigrationRecorder
 
@@ -342,27 +346,64 @@ def run_remote_backup(*, backup_type: str, user) -> dict:
         backup_type = BackupHistory.BackupType.FULL
 
     try:
+        from .management.commands.restore_full_backup_without_log import (
+            _YamlLoader, _write_run, activity_log_signals_disconnected,
+        )
+
         collected = collect_backup_data(since=since, as_of=as_of)
+        remote_conn = connections["backup_remote"]
 
-        with transaction.atomic(using="backup_remote"):
-            seen_pks = defaultdict(set)
-            for chunk in collected["fixture_chunks"]:
-                for deserialized_obj in serializers.deserialize("yaml", chunk):
-                    obj = deserialized_obj.object
-                    obj.save(using="backup_remote")
-                    seen_pks[type(obj)].add(obj.pk)
+        # Mirror restore_full_backup_without_log: batch upserts (500 rows per
+        # INSERT ... ON CONFLICT DO UPDATE instead of 1-2 queries per row) and
+        # disconnect activity_log signals so remote writes never spam fake
+        # events into the local database.
+        with activity_log_signals_disconnected():
+            with transaction.atomic(using="backup_remote"):
+                seen_pks = defaultdict(set)
+                touched_models = set()
 
-            if backup_type == BackupHistory.BackupType.FULL:
-                # A full backup should leave the remote as an exact mirror,
-                # not just an append/update target — prune anything on the
-                # remote that's no longer in the source, including models
-                # that now have zero rows at all (never touched above).
-                # Incremental backups deliberately don't do this: a row
-                # deleted between two incrementals has no "changed" event
-                # an incremental filter can see, so hard deletes only
-                # propagate to the remote on the next full backup.
-                for model in _iter_backup_models():
-                    _prune_remote_model(model, seen_pks.get(model, set()))
+                with remote_conn.constraint_checks_disabled():
+                    for chunk in collected["fixture_chunks"]:
+                        rows = yaml.load(chunk, Loader=_YamlLoader)
+                        if not rows:
+                            continue
+                        deserialized = list(PythonDeserializer(rows, using="backup_remote"))
+                        for model, run in groupby(deserialized, key=lambda d: type(d.object)):
+                            run = list(run)
+                            if model._meta.label_lower == "purchases.shelf":
+                                default_objs = [d.object for d in run if d.object.is_default]
+                                if default_objs:
+                                    # uniq_single_default_shelf is checked per row, so clear
+                                    # whichever other shelf currently holds is_default=True
+                                    # on remote before upserting the incoming default.
+                                    (
+                                        _base_queryset(model)
+                                        .using("backup_remote")
+                                        .filter(is_default=True)
+                                        .exclude(pk=default_objs[0].pk)
+                                        .update(is_default=False)
+                                    )
+                            _write_run(model, run, "backup_remote")
+                            touched_models.add(model)
+                            seen_pks[model].update(d.object.pk for d in run)
+
+                    if backup_type == BackupHistory.BackupType.FULL:
+                        # A full backup should leave the remote as an exact mirror,
+                        # not just an append/update target — prune anything on the
+                        # remote that's no longer in the source, including models
+                        # that now have zero rows at all (never touched above).
+                        # Incremental backups deliberately don't do this: a row
+                        # deleted between two incrementals has no "changed" event
+                        # an incremental filter can see, so hard deletes only
+                        # propagate to the remote on the next full backup.
+                        for model in _iter_backup_models():
+                            _prune_remote_model(model, seen_pks.get(model, set()))
+
+                if touched_models:
+                    remote_conn.check_constraints(table_names=[m._meta.db_table for m in touched_models])
+                    for sql in remote_conn.ops.sequence_reset_sql(no_style(), touched_models):
+                        with remote_conn.cursor() as cursor:
+                            cursor.execute(sql)
     except Exception as exc:
         BackupHistory.objects.create(
             backup_type=backup_type, destination=BackupHistory.Destination.REMOTE,

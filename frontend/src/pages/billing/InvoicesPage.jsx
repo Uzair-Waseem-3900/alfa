@@ -19,6 +19,7 @@ import { usePaginatedList } from '../../hooks/usePaginatedList';
 import { useInvoicesSummary } from '../../hooks/useBilling';
 import { extractErrorMessage } from '../../utils/errorMessage';
 import { describeAutoAllocatedShelves } from '../../utils/helpers';
+import { authFetch } from '../../utils/api';
 
 const InvoicesPage = () => {
     const { user } = useAuth();
@@ -136,19 +137,8 @@ const InvoicesPage = () => {
 
     const handlePrint = async (id, isDraft = false) => {
         try {
-            const token = localStorage.getItem('access_token');
-            if (!token) {
-                toast.error('Please login again to print.');
-                return;
-            }
-
-            const response = await fetch(
-                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/billing/invoices/${id}/print/?is_draft=${isDraft}`,
-                {
-                    headers: {
-                        'Authorization': `Bearer ${token}`,
-                    },
-                }
+            const response = await authFetch(
+                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/billing/invoices/${id}/print/?is_draft=${isDraft}`
             );
 
             if (!response.ok) {

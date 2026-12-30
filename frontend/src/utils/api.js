@@ -11,6 +11,8 @@ const apiClient = axios.create({
     },
 });
 
+const AUTH_PATHS = ['/auth/login/', '/auth/token/refresh/'];
+
 // Request interceptor
 apiClient.interceptors.request.use(
     (config) => {
@@ -23,42 +25,73 @@ apiClient.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-// Refresh is rotated server-side (ROTATE_REFRESH_TOKENS + BLACKLIST_AFTER_ROTATION) —
-// the old refresh token is blacklisted the moment one refresh call succeeds. If several
-// requests 401 at once, each firing its own refresh call would race: only the first
-// lands before rotation, every other one reuses the now-blacklisted token and fails.
-// Sharing a single in-flight promise means concurrent 401s all wait on the SAME refresh
-// call instead of each spending the refresh token themselves.
+// Refresh tokens are single-use (ROTATE_REFRESH_TOKENS + BLACKLIST_AFTER_ROTATION):
+// spending one twice fails. So only ONE refresh may run at a time — across all
+// open tabs (they share localStorage), not just within this one.
+const withRefreshLock = (task) =>
+    navigator.locks ? navigator.locks.request('auth-token-refresh', task) : task();
+
+const endSession = () => {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('user');
+    if (window.location.pathname !== '/login') window.location.assign('/login');
+    return new Error('Your session has expired. Please log in again.');
+};
+
+const refreshAccessToken = async (staleAccess) => {
+    // Another tab may have refreshed while we waited — use its token.
+    const current = localStorage.getItem('access_token');
+    if (current && current !== staleAccess) return current;
+
+    const refreshToken = localStorage.getItem('refresh_token');
+    if (!refreshToken) throw endSession();
+
+    try {
+        const { data } = await axios.post(
+            `${backendConfig.getAPIURL()}/auth/token/refresh/`,
+            { refresh: refreshToken },
+            { timeout: backendConfig.getTimeout() },
+        );
+        localStorage.setItem('access_token', data.access);
+        if (data.refresh) localStorage.setItem('refresh_token', data.refresh);
+        return data.access;
+    } catch (error) {
+        // Only a 401 means the session is over. A timeout, 429 or 500 is
+        // temporary: keep the tokens so the next request can try again.
+        if (error.response?.status !== 401) throw error;
+        // Without navigator.locks (e.g. plain http on a LAN) another tab may
+        // have won the race and not saved its new tokens yet: give it a moment.
+        if (!navigator.locks) await new Promise((resolve) => setTimeout(resolve, 1500));
+        const latest = localStorage.getItem('access_token');
+        if (latest && localStorage.getItem('refresh_token') !== refreshToken) return latest;
+        throw endSession();
+    }
+};
+
+// Concurrent 401s in this tab share one refresh.
 let refreshPromise = null;
 
-const performTokenRefresh = () => {
-    const refreshToken = localStorage.getItem('refresh_token');
-    if (!refreshToken) {
-        return Promise.reject(new Error('No refresh token available'));
+const getFreshAccessToken = (staleAccess) => {
+    if (!refreshPromise) {
+        refreshPromise = withRefreshLock(() => refreshAccessToken(staleAccess))
+            .finally(() => {
+                refreshPromise = null;
+            });
     }
-    return axios
-        .post(`${backendConfig.getAPIURL()}/auth/token/refresh/`, { refresh: refreshToken })
-        .then((response) => {
-            const { access, refresh } = response.data;
-            localStorage.setItem('access_token', access);
-            // Must persist the rotated refresh token too — the old one is blacklisted
-            // server-side as soon as this call succeeds, so leaving the stale value in
-            // localStorage guarantees the NEXT refresh attempt fails.
-            if (refresh) {
-                localStorage.setItem('refresh_token', refresh);
-            }
-            return access;
-        })
-        .catch((refreshError) => {
-            localStorage.removeItem('access_token');
-            localStorage.removeItem('refresh_token');
-            localStorage.removeItem('user');
-            window.location.href = '/login';
-            throw refreshError;
-        })
-        .finally(() => {
-            refreshPromise = null;
-        });
+    return refreshPromise;
+};
+
+// fetch() with the same token refresh as the axios client, for file downloads.
+export const authFetch = async (url, options = {}) => {
+    const send = (token) => fetch(url, {
+        ...options,
+        headers: { ...options.headers, Authorization: `Bearer ${token}` },
+    });
+    const token = localStorage.getItem('access_token');
+    const response = await send(token);
+    if (response.status !== 401) return response;
+    return send(await getFreshAccessToken(token));
 };
 
 // Response interceptor
@@ -67,18 +100,21 @@ apiClient.interceptors.response.use(
     async (error) => {
         const originalRequest = error.config;
 
-        if (error.response?.status === 401 && !originalRequest._retry) {
+        if (
+            error.response?.status === 401
+            && !originalRequest._retry
+            && !AUTH_PATHS.includes(originalRequest.url)
+        ) {
             originalRequest._retry = true;
-            try {
-                if (!refreshPromise) {
-                    refreshPromise = performTokenRefresh();
-                }
-                const access = await refreshPromise;
-                originalRequest.headers.Authorization = `Bearer ${access}`;
-                return apiClient(originalRequest);
-            } catch (refreshError) {
-                return Promise.reject(refreshError);
+            const sent = String(originalRequest.headers.Authorization || '').replace('Bearer ', '');
+            const access = await getFreshAccessToken(sent);
+            originalRequest.headers.Authorization = `Bearer ${access}`;
+            // The refresh just replaced the refresh token; logout must
+            // blacklist the new one, not the one already in its body.
+            if (originalRequest.url === '/auth/logout/') {
+                originalRequest.data = JSON.stringify({ refresh: localStorage.getItem('refresh_token') });
             }
+            return apiClient(originalRequest);
         }
         return Promise.reject(error);
     }

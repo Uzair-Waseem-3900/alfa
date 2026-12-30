@@ -1,5 +1,7 @@
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
 from rest_framework import generics, status
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -54,15 +56,14 @@ class LoginView(APIView):
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        user = authenticate_user(
-            email=serializer.validated_data["email"],
-            password=serializer.validated_data["password"],
-        )
+        # One reply for every failed login: missing, badly formatted, wrong
+        # or inactive.
+        user = None
+        if serializer.is_valid():
+            user = authenticate_user(**serializer.validated_data)
         if not user:
             return Response(
-                {"detail": "Invalid credentials or inactive account."},
+                {"detail": "Wrong email or password."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
@@ -112,7 +113,9 @@ class TokenRefreshView(APIView):
         serializer = TokenRefreshSerializer(data=request.data)
         try:
             serializer.is_valid(raise_exception=True)
-        except TokenError:
+        # The frontend logs out only on 401. A deleted user would otherwise be a
+        # 500, and a deactivated one a 403 (this view has no authenticators).
+        except (TokenError, AuthenticationFailed, ObjectDoesNotExist):
             return Response(
                 {"detail": "Refresh token is invalid, expired, or already blacklisted."},
                 status=status.HTTP_401_UNAUTHORIZED,

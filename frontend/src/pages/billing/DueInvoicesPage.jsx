@@ -14,6 +14,7 @@ import Pagination from '../../components/ui/Pagination';
 import InlineAlert from '../../components/ui/InlineAlert';
 import EmptyState from '../../components/ui/EmptyState';
 import { usePaginatedList } from '../../hooks/usePaginatedList';
+import { authFetch } from '../../utils/api';
 
 const DueInvoicesPage = () => {
     const { user } = useAuth();
@@ -57,14 +58,8 @@ const DueInvoicesPage = () => {
 
     const handlePrint = async (id, isDraft = false) => {
         try {
-            const token = localStorage.getItem('access_token');
-            if (!token) {
-                toast.error('Please login again to print.');
-                return;
-            }
-            const response = await fetch(
-                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/billing/invoices/${id}/print/?is_draft=${isDraft}`,
-                { headers: { 'Authorization': `Bearer ${token}` } }
+            const response = await authFetch(
+                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/billing/invoices/${id}/print/?is_draft=${isDraft}`
             );
             if (!response.ok) throw new Error('Failed to print invoice');
             const blob = await response.blob();

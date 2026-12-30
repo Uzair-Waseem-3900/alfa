@@ -1,19 +1,11 @@
-import { api } from '../utils/api';
+import { api, authFetch } from '../utils/api';
 
 // Local backups return a zip file directly — fetched manually (not via the
 // shared `api` client, which expects JSON) so the blob can be saved as a
 // real download, same pattern as utils/print.js's PDF handling.
 const downloadBackupFile = async (endpoint) => {
     const baseUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
-    const token = localStorage.getItem('access_token');
-    if (!token) {
-        throw new Error('Please login again to run a backup');
-    }
-
-    const response = await fetch(`${baseUrl}/api${endpoint}`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-    });
+    const response = await authFetch(`${baseUrl}/api${endpoint}`, { method: 'POST' });
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

@@ -34,6 +34,26 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
     }, []);
 
+    // Follow logins and logouts made in other tabs ('storage' never fires in
+    // the tab that made the change).
+    useEffect(() => {
+        const syncAcrossTabs = (event) => {
+            if (event.key !== 'user' && event.key !== null) return;
+            const stored = localStorage.getItem('user');
+            const next = stored ? JSON.parse(stored) : null;
+            const previous = event.oldValue ? JSON.parse(event.oldValue) : null;
+            // Switched straight to another account: drop the old account's data.
+            if (next && previous && next.email !== previous.email) {
+                window.location.reload();
+                return;
+            }
+            setUser(next);
+            setIsAuthenticated(Boolean(next));
+        };
+        window.addEventListener('storage', syncAcrossTabs);
+        return () => window.removeEventListener('storage', syncAcrossTabs);
+    }, []);
+
     const login = async (email, password) => {
         try {
             const response = await authApi.login(email, password);

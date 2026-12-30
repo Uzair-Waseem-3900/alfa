@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -12,8 +13,13 @@ from rest_framework_simplejwt.token_blacklist.models import (
 from backend.views import TriggerAllCatchUpsView
 
 from .models import TokenFlushState, User
-from .services import flush_expired_tokens
-from .views import SuperuserChangePasswordView, UserListCreateView
+from .services import flush_expired_tokens, generate_tokens_for_user
+from .views import (
+    LoginView,
+    SuperuserChangePasswordView,
+    TokenRefreshView,
+    UserListCreateView,
+)
 
 
 def make_superuser(email="boss@example.com"):
@@ -169,3 +175,46 @@ class SuperuserChangePasswordTests(TestCase):
     def test_unknown_email_returns_404(self):
         response = self._patch("ghost@example.com")
         self.assertEqual(response.status_code, 404)
+
+
+class LoginAndRefreshTests(TestCase):
+    def setUp(self):
+        cache.clear()  # anon throttle counts live in the cache
+        self.factory = APIRequestFactory()
+        self.user = make_user()
+
+    def post(self, view, data):
+        return view.as_view()(self.factory.post("/x/", data, format="json"))
+
+    def login(self, **data):
+        return self.post(LoginView, data)
+
+    def test_every_bad_login_gets_the_same_reply(self):
+        email, password = self.user.email, "N0rmal-secret!"
+        for data in (
+            {}, {"email": email}, {"password": password},
+            {"email": "", "password": ""}, {"email": "not-an-email", "password": password},
+            {"email": "nobody@example.com", "password": password},
+            {"email": email, "password": "wrong"},
+        ):
+            response = self.login(**data)
+            self.assertEqual((response.status_code, response.data),
+                             (401, {"detail": "Wrong email or password."}), data)
+        self.user.is_active = False
+        self.user.save()
+        self.assertEqual(self.login(email=email, password=password).status_code, 401)
+
+    def test_good_login_and_refresh_still_work_and_old_token_is_spent(self):
+        response = self.login(email=self.user.email, password="N0rmal-secret!")
+        self.assertEqual(response.status_code, 200)
+        data = {"refresh": response.data["refresh"]}
+        self.assertEqual(self.post(TokenRefreshView, data).status_code, 200)
+        self.assertEqual(self.post(TokenRefreshView, data).status_code, 401)
+
+    def test_refresh_for_deactivated_or_deleted_user_is_401(self):
+        token = generate_tokens_for_user(self.user)["refresh"]
+        self.user.is_active = False
+        self.user.save()
+        self.assertEqual(self.post(TokenRefreshView, {"refresh": token}).status_code, 401)
+        self.user.delete()
+        self.assertEqual(self.post(TokenRefreshView, {"refresh": token}).status_code, 401)

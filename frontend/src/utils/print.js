@@ -1,12 +1,7 @@
-const openPdfBlob = async (url) => {
-    const token = localStorage.getItem('access_token');
-    if (!token) {
-        throw new Error('Please login again to print');
-    }
+import { authFetch } from './api';
 
-    const response = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${token}` },
-    });
+const openPdfBlob = async (url) => {
+    const response = await authFetch(url);
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

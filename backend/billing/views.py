@@ -165,6 +165,7 @@ class InvoiceListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         p = self.request.query_params
         return get_filtered_invoices(
+            holder_id = p.get("holder_id"),
             status         = p.get("status"),
             customer_id    = p.get("customer_id"),
             customer_name  = p.get("customer_name"),
@@ -235,6 +236,7 @@ class DraftInvoiceListView(generics.ListAPIView):
     def get_queryset(self):
         p = self.request.query_params
         return get_filtered_invoices(
+            holder_id = p.get("holder_id"),
             status         = Invoice.Status.DRAFT,
             customer_id    = p.get("customer_id"),
             customer_name  = p.get("customer_name"),
@@ -268,6 +270,7 @@ class DueInvoiceListView(generics.ListAPIView):
     def get_queryset(self):
         p = self.request.query_params
         return get_filtered_invoices(
+            holder_id = p.get("holder_id"),
             due_only       = True,
             customer_id    = p.get("customer_id"),
             customer_name  = p.get("customer_name"),
@@ -745,6 +748,7 @@ class InvoiceFilteredListView(generics.ListAPIView):
     def get_queryset(self):
         p = self.request.query_params
         return get_filtered_invoices(
+            holder_id = p.get("holder_id"),
             status         = p.get("status"),
             customer_name  = p.get("customer_name"),
             customer_code  = p.get("customer_code"),
@@ -769,6 +773,7 @@ class ConfirmedInvoiceListView(generics.ListAPIView):
     def get_queryset(self):
         p = self.request.query_params
         return get_filtered_invoices(
+            holder_id = p.get("holder_id"),
             status         = Invoice.Status.CONFIRMED,
             customer_name  = p.get("customer_name"),
             customer_code  = p.get("customer_code"),
@@ -921,6 +926,7 @@ class AllOutstandingInvoicesView(generics.ListAPIView):
     def get_queryset(self):
         p = self.request.query_params
         return get_all_outstanding_invoices(
+            holder_id = p.get("holder_id"),
             customer_name   = p.get("customer_name"),
             customer_code   = p.get("customer_code"),
             payment_status  = p.get("payment_status"),

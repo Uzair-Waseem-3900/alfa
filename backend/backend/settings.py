@@ -62,6 +62,7 @@ EXTERNAL_APPS = [
     'users',
     'purchases',
     'rates',
+    'handover',
     'billing',
     'cash_flow',
     'ledger',

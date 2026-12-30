@@ -25,6 +25,7 @@ const InvoiceTable = ({
             label: 'Customer',
             render: (value) => value?.name || 'N/A'
         },
+        { key: 'holder_name', label: 'Held By', render: (value) => value || 'N/A' },
         {
             key: 'status',
             label: 'Status',
@@ -141,7 +142,7 @@ const InvoiceTable = ({
         );
     }
 
-    return <Table columns={columns} data={invoices} onRowClick={onRowClick} />;
+    return <Table columns={columns} data={invoices} onRowClick={onRowClick} stacked />;
 };
 
 InvoiceTable.propTypes = {

@@ -95,6 +95,13 @@ class Invoice(AuditMixin):
     customer    = models.ForeignKey(
         Customer, on_delete=models.PROTECT, related_name="invoices",
     )
+    # Who physically has the invoice now; past holders are in
+    # handover.InvoiceHandover.
+    holder      = models.ForeignKey(
+        "handover.Person", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="held_invoices",
+        db_index=False,  # covered by the (holder, -created_at) index
+    )
     # Overrides AuditMixin.created_at to add an index — every invoice list
     # sorts by -created_at and filters by date range. Same pattern as
     # purchases.PurchaseOrder.
@@ -189,6 +196,9 @@ class Invoice(AuditMixin):
         verbose_name = "Invoice"
         verbose_name_plural = "Invoices"
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["holder", "-created_at"], name="invoice_holder_created_idx"),
+        ]
 
     def __str__(self):
         return self.bill_number

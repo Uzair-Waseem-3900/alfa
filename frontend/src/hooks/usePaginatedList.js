@@ -29,7 +29,11 @@ export const usePaginatedList = (fetchFn, initialFilters = {}, pageSize = 25, de
     const fetchFnRef = useRef(fetchFn);
     fetchFnRef.current = fetchFn;
 
+    // Ignore a slow earlier response arriving after a newer request started.
+    const requestId = useRef(0);
+
     const fetchData = useCallback(async () => {
+        const id = ++requestId.current;
         setLoading(true);
         setError(null);
         try {
@@ -43,6 +47,7 @@ export const usePaginatedList = (fetchFn, initialFilters = {}, pageSize = 25, de
                 Object.entries(filters).filter(([, v]) => v !== undefined && v !== null)
             );
             const response = await fetchFnRef.current({ ...cleanFilters, page, page_size: pageSize });
+            if (id !== requestId.current) return;
             // Some endpoints (e.g. Suppliers) are deliberately excluded from
             // pagination and still return a plain array — handle both shapes.
             if (Array.isArray(response)) {
@@ -62,11 +67,14 @@ export const usePaginatedList = (fetchFn, initialFilters = {}, pageSize = 25, de
                 setExtra(rest);
             }
         } catch (err) {
+            if (id !== requestId.current) return;
             setError(extractErrorMessage(err, 'Failed to fetch data'));
             setResults([]);
         } finally {
-            setLoading(false);
-            setHasLoadedOnce(true);
+            if (id === requestId.current) {
+                setLoading(false);
+                setHasLoadedOnce(true);
+            }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [filters, page, pageSize, ...deps]);
@@ -88,5 +96,7 @@ export const usePaginatedList = (fetchFn, initialFilters = {}, pageSize = 25, de
         // change on page 2+ keeps the existing content visible instead of
         // blanking the whole page on every interaction.
         initialLoading: loading && !hasLoadedOnce,
+        // False on the first render too, before the fetch effect has run.
+        hasLoadedOnce,
     };
 };

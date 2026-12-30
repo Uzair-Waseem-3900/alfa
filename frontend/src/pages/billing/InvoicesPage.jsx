@@ -11,7 +11,8 @@ import ExtendDueDateModal from '../../components/billing/ExtendDueDateModal';
 import Tabs from '../../components/ui/Tabs';
 import SearchBar from '../../components/ui/SearchBar';
 import Button from '../../components/ui/Button';
-import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import Card from '../../components/ui/Card';
+import TableSkeleton from '../../components/ui/TableSkeleton';
 import Pagination from '../../components/ui/Pagination';
 import InlineAlert from '../../components/ui/InlineAlert';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -51,7 +52,7 @@ const InvoicesPage = () => {
     };
 
     const {
-        data: invoices, meta, page, setPage, loading, initialLoading, error,
+        data: invoices, meta, page, setPage, loading, hasLoadedOnce, error,
         filters: filterValues, setFilters: setFilterValues, refetch: fetchInvoices,
     } = usePaginatedList(fetchInvoicesPage, {}, 25, [activeTab, searchTerm]);
 
@@ -178,14 +179,6 @@ const InvoicesPage = () => {
         }
     };
 
-    if (initialLoading) {
-        return (
-            <div className="flex items-center justify-center min-h-[60vh]">
-                <LoadingSpinner size="lg" />
-            </div>
-        );
-    }
-
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -202,7 +195,7 @@ const InvoicesPage = () => {
             </div>
 
             <div className="space-y-4">
-                <div className="flex gap-4">
+                <div className="flex flex-col sm:flex-row gap-3">
                     <SearchBar
                         onSearch={handleSearch}
                         placeholder="Search by bill number..."
@@ -228,6 +221,8 @@ const InvoicesPage = () => {
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                         showSalesManFilters
+                        showHolderFilter
+                        filters={filterValues}
                     />
                 )}
 
@@ -249,10 +244,11 @@ const InvoicesPage = () => {
                 />
             )}
 
-            {loading && !initialLoading ? (
-                <div className="flex items-center justify-center py-16">
-                    <LoadingSpinner size="md" />
-                </div>
+            {/* The page shell renders at once; only the rows wait for the request. */}
+            {loading || !hasLoadedOnce ? (
+                <Card className="p-0 overflow-hidden" hover={false}>
+                    <TableSkeleton />
+                </Card>
             ) : (
                 <InvoiceTable
                     invoices={invoices}

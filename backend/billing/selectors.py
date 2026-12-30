@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db.models import Count, F, Max, Prefetch, Q, QuerySet, Sum
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import ValidationError
 
 from backend.search import search_q
 
@@ -78,7 +79,7 @@ def _invoice_qs():
     return Invoice.objects.select_related(
         "customer", "customer__created_by", "customer__updated_by", "customer__credit_score",
         "customer__sales_man", "customer__sales_man_link_name",
-        "created_by", "updated_by", "confirmed_by", "deleted_by",
+        "created_by", "updated_by", "confirmed_by", "deleted_by", "holder",
     ).prefetch_related(
         Prefetch(
             "items",
@@ -586,6 +587,15 @@ def _payment_status_values(value):
     return [part.strip() for part in _clean(value).split(",") if part.strip()]
 
 
+def _filter_holder(qs, holder_id):
+    value = _clean(holder_id)
+    if value is None:
+        return qs
+    if not value.isdecimal() or int(value) > 2**63 - 1:
+        raise ValidationError({"holder_id": "Must be a person id."})
+    return qs.filter(holder_id=value)
+
+
 def _apply_invoice_filters(
     qs,
     *,
@@ -604,6 +614,7 @@ def _apply_invoice_filters(
     outstanding_only: bool = False,
     sales_man_id   : int  = None,
     sales_man_link_name_id: int = None,
+    holder_id      : int  = None,
 ) -> "QuerySet":
     """
     Filter chain behind get_filtered_invoices() (the heavy list queryset) and
@@ -638,6 +649,7 @@ def _apply_invoice_filters(
         qs = qs.filter(status=_clean(status))
     if _clean(customer_id):
         qs = qs.filter(customer_id=_clean(customer_id))
+    qs = _filter_holder(qs, holder_id)
     if _clean(sales_man_id):
         # customer__sales_man_id — indexed FK, one JOIN.
         qs = qs.filter(customer__sales_man_id=_clean(sales_man_id))
@@ -689,6 +701,7 @@ def get_filtered_invoices(
     outstanding_only: bool = False,
     sales_man_id   : int  = None,
     sales_man_link_name_id: int = None,
+    holder_id      : int  = None,
 ) -> "QuerySet":
     """
     Master invoice filter selector for the list views — see
@@ -701,7 +714,7 @@ def get_filtered_invoices(
         date_from=date_from, date_to=date_to, payment_status=payment_status,
         min_amount=min_amount, max_amount=max_amount, due_only=due_only,
         outstanding_only=outstanding_only, sales_man_id=sales_man_id,
-        sales_man_link_name_id=sales_man_link_name_id,
+        sales_man_link_name_id=sales_man_link_name_id, holder_id=holder_id,
     )
 
 
@@ -717,10 +730,12 @@ def _apply_outstanding_filters(
     max_outstanding: str = None,
     sales_man_id   : str = None,
     sales_man_link_name_id: str = None,
+    holder_id      : str  = None,
 ) -> "QuerySet":
     """Filter chain behind get_all_outstanding_invoices() and the summary's
     "outstanding" scope. `qs` must already be the credit_outstanding > 0,
     non-draft, non-deleted base."""
+    qs = _filter_holder(qs, holder_id)
     if _clean(sales_man_id):
         qs = qs.filter(customer__sales_man_id=_clean(sales_man_id))
     if _clean(sales_man_link_name_id):
@@ -756,6 +771,7 @@ def get_all_outstanding_invoices(
     max_outstanding: str = None,
     sales_man_id   : str = None,
     sales_man_link_name_id: str = None,
+    holder_id      : str  = None,
 ) -> "QuerySet":
     """
     Returns all confirmed invoices with credit_outstanding > 0.
@@ -781,6 +797,7 @@ def get_all_outstanding_invoices(
         payment_status=payment_status, date_from=date_from, date_to=date_to,
         min_outstanding=min_outstanding, max_outstanding=max_outstanding,
         sales_man_id=sales_man_id, sales_man_link_name_id=sales_man_link_name_id,
+        holder_id=holder_id,
     )
     return qs.order_by("-credit_outstanding")
 
@@ -795,7 +812,7 @@ INVOICE_SUMMARY_SCOPES = ("all", "drafts", "confirmed", "outstanding", "due")
 _COMMON_INVOICE_PARAMS = (
     "customer_name", "customer_code", "bill_number", "date", "date_from",
     "date_to", "payment_status", "min_amount", "max_amount",
-    "sales_man_id", "sales_man_link_name_id",
+    "sales_man_id", "sales_man_link_name_id", "holder_id",
 )
 
 # scope -> (fixed kwargs that tab's list view forces, query params that list
@@ -813,7 +830,7 @@ _INVOICE_SUMMARY_SCOPES = {
 _OUTSTANDING_SUMMARY_PARAMS = (
     "customer_name", "customer_code", "payment_status", "date_from",
     "date_to", "min_outstanding", "max_outstanding",
-    "sales_man_id", "sales_man_link_name_id",
+    "sales_man_id", "sales_man_link_name_id", "holder_id",
 )
 
 

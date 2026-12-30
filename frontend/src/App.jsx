@@ -138,6 +138,10 @@ import SalesManDetailPage from './pages/salesMan/SalesManDetailPage';
 import SalesManCustomersPage from './pages/salesMan/SalesManCustomersPage';
 import SalesManInvoicesPage from './pages/salesMan/SalesManInvoicesPage';
 
+// Invoice handover pages
+import PersonsPage from './pages/handover/PersonsPage';
+import BulkTransferPage from './pages/handover/BulkTransferPage';
+
 // B2B (partner rate list) pages
 import PartnerRatesPage from './pages/b2b/PartnerRatesPage';
 import PurchaseRequestsPage from './pages/b2b/PurchaseRequestsPage';
@@ -964,6 +968,22 @@ const AppContent = () => {
           <ProtectedRoute>
             <Layout>
               <SalesMenPage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+
+        <Route path="/handover/persons" element={
+          <ProtectedRoute>
+            <Layout>
+              <PersonsPage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+
+        <Route path="/handover/transfer" element={
+          <ProtectedRoute>
+            <Layout>
+              <BulkTransferPage />
             </Layout>
           </ProtectedRoute>
         } />

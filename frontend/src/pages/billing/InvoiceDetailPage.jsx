@@ -28,6 +28,7 @@ import ReturnList from '../../components/billing/ReturnList';
 import ReturnForm from '../../components/billing/ReturnForm';
 import SavePDFModal from '../../components/billing/SavePDFModal';
 import DraftPreviewPanel from '../../components/billing/DraftPreviewPanel';
+import HolderCard from '../../components/handover/HolderCard';
 import ExtendDueDateModal from '../../components/billing/ExtendDueDateModal';
 import Modal from '../../components/ui/Modal';
 import ShelfAllocationEditor from '../../components/shared/ShelfAllocationEditor';
@@ -796,6 +797,12 @@ const InvoiceDetailPage = () => {
                     )}
                 </div>
             </Card>
+
+            <HolderCard
+                invoiceId={invoice.id}
+                holderName={invoice.holder_name}
+                onChanged={(holder, holderName) => setInvoice((prev) => ({ ...prev, holder, holder_name: holderName }))}
+            />
 
             {/* Payment Summary */}
             {paymentSummary && !isDraft && (

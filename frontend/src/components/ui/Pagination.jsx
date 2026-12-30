@@ -50,12 +50,12 @@ const Pagination = ({
     };
 
     return (
-        <div className={`flex items-center justify-between ${className}`}>
+        <div className={`flex flex-col sm:flex-row items-center justify-between gap-3 ${className}`}>
             <p className="text-sm text-neutral-500">
                 Page {currentPage} of {totalPages}
             </p>
 
-            <div className="flex gap-1">
+            <div className="flex flex-wrap items-center justify-center gap-1">
                 <Button
                     variant="secondary"
                     size="sm"

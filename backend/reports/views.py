@@ -118,7 +118,7 @@ def _get_sales_man_filters(request) -> dict:
 
 
 def _get_payment_status_filter(request) -> dict:
-    """Validated {payment_status} — Invoices report only."""
+    """Validated {payment_status, holder_id} — Invoices report only."""
     filters = InvoiceReportPaymentStatusFilterSerializer(data=request.query_params)
     filters.is_valid(raise_exception=True)
     return filters.validated_data
@@ -161,7 +161,10 @@ class InvoicesReportView(generics.ListAPIView):
         # Filtered → stats computed over the FULL filtered queryset, before
         # pagination slices it down to one page. payment_status also forces
         # the live path — the all-time CashFlow total can't represent it.
-        if _has_date_filter(request) or _has_sales_man_filter(request) or request.query_params.get("payment_status"):
+        if (
+            _has_date_filter(request) or _has_sales_man_filter(request)
+            or request.query_params.get("payment_status") or request.query_params.get("holder_id")
+        ):
             stats = get_invoices_report_stats(queryset)
         else:
             stats = get_invoices_report_stats_all_time()
@@ -794,6 +797,12 @@ def _describe_filters(
         payment_status = query_params.get("payment_status")
         if payment_status in ("unpaid", "partial", "paid", "unpaid,partial"):
             parts.append(f"Payment status: {payment_status.replace(',', ' + ').title()}")
+        holder_id = query_params.get("holder_id")
+        if holder_id:
+            from handover.models import Person
+            holder = Person.all_objects.filter(pk=holder_id).first()
+            if holder:
+                parts.append(f"Held by: {holder.name}")
 
     return " — ".join(parts) if parts else "All records — no filter applied"
 
@@ -822,7 +831,8 @@ class BaseReportPrintView(APIView):
     serializer_class    = None
     stats_needs_filters = False
     supports_sales_man_filter = False
-    # Invoices report only: also accept ?payment_status= (see _get_payment_status_filter).
+    # Invoices report only: also accept ?payment_status= and ?holder_id=
+    # (see _get_payment_status_filter).
     supports_payment_status_filter = False
     # Stat keys a subclass leaves off the PDF for this request.
     hidden_stats = ()
@@ -840,7 +850,7 @@ class BaseReportPrintView(APIView):
             request.query_params.get("date") or request.query_params.get("date_from")
             or request.query_params.get("date_to")
             or (self.supports_sales_man_filter and _has_sales_man_filter(request))
-            or payment_status_filter.get("payment_status")
+            or any(payment_status_filter.values())
         )
         if has_filter:
             stats = (
@@ -874,7 +884,7 @@ class InvoicesReportPrintView(BaseReportPrintView):
     title             = "Invoices Report"
     columns           = [
         {"key": "bill_number", "label": "Bill #"}, {"key": "customer_name", "label": "Customer"},
-        {"key": "grand_total", "label": "Grand Total"}, {"key": "remaining_amount", "label": "Outstanding"},
+        {"key": "holder_name", "label": "Held By"}, {"key": "grand_total", "label": "Grand Total"}, {"key": "remaining_amount", "label": "Outstanding"},
         {"key": "payment_status", "label": "Status"},
         {"key": "confirmed_at", "label": "Date"}, {"key": "payment_due_date", "label": "Due Date"},
     ]
@@ -1254,6 +1264,7 @@ class DailySummaryPrintView(APIView):
     COLUMNS = [
         {"key": "type", "label": "Type"}, {"key": "reference", "label": "Reference #"},
         {"key": "bill", "label": "Bill #"}, {"key": "customer", "label": "Customer"},
+        {"key": "holder", "label": "Held By"},
         {"key": "amount", "label": "Amount"}, {"key": "detail", "label": "Detail"},
     ]
 
@@ -1267,18 +1278,19 @@ class DailySummaryPrintView(APIView):
         for r in DailySummaryInvoiceItemSerializer(get_daily_summary_invoices_queryset(day, **scope), many=True).data:
             rows.append({
                 "type": "Invoice", "reference": r["bill_number"], "bill": r["bill_number"],
-                "customer": r["customer_name"], "amount": r["grand_total"], "detail": r["payment_status"],
+                "customer": r["customer_name"], "holder": r["holder_name"] or "",
+                "amount": r["grand_total"], "detail": r["payment_status"],
             })
         for r in DailySummaryPaymentItemSerializer(get_cash_collected_report_queryset(date=iso, **scope), many=True).data:
             rows.append({
                 "type": "Payment", "reference": r["reference_number"], "bill": r["invoice_bill_number"],
-                "customer": r["customer_name"], "amount": r["amount"],
+                "customer": r["customer_name"], "holder": "", "amount": r["amount"],
                 "detail": ("Advance - " if r["is_advance"] else "") + (r["method_display"] or ""),
             })
         for r in CustomerReturnReportItemSerializer(get_customer_returns_report_queryset(date=iso, **scope), many=True).data:
             rows.append({
                 "type": "Return", "reference": r["reference_number"], "bill": r["bill_number"],
-                "customer": r["customer_name"], "amount": r["total_return_amount"], "detail": "",
+                "customer": r["customer_name"], "holder": "", "amount": r["total_return_amount"], "detail": "",
             })
 
         # Live/unstored days already carry the product list — don't compute it twice.

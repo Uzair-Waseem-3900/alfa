@@ -24,6 +24,7 @@ TRACKED_MODELS = {
     ("purchases", "purchasereturn"),
     ("purchases", "lostinventoryrecord"),
     ("purchases", "savedpurchaseorderpdf"),
+    ("handover", "person"),
     ("billing", "customer"),
     ("billing", "invoice"),
     ("billing", "payment"),

@@ -6,6 +6,7 @@ from django.utils import timezone
 
 DEFAULT_DUE_DATE_DAYS = 7
 
+from handover.services import get_default_person_id
 from rates.selectors import get_price_at_date
 
 from .models import (
@@ -727,6 +728,7 @@ def create_invoice(
     invoice = Invoice.objects.create(
         bill_number=_generate_bill_number(),
         customer_id=customer_id,
+        holder_id=get_default_person_id(),
         status=Invoice.Status.DRAFT,
         payment_type=payment_type,
         advance_amount=advance_amount,
@@ -1451,6 +1453,7 @@ def create_opening_balance_invoice(*, customer, amount: Decimal, user) -> Invoic
     invoice = Invoice.objects.create(
         bill_number        = _generate_bill_number(),
         customer           = customer,
+        holder_id          = get_default_person_id(),
         status             = Invoice.Status.CONFIRMED,
         is_data_entry      = True,
         subtotal           = amount,

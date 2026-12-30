@@ -60,6 +60,7 @@ class InvoiceReportPaymentStatusFilterSerializer(serializers.Serializer):
     payment_status = serializers.ChoiceField(
         choices=["unpaid", "partial", "paid", "unpaid,partial"], required=False,
     )
+    holder_id = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
 
 
 # ---------------------------------------------------------------------------
@@ -68,12 +69,13 @@ class InvoiceReportPaymentStatusFilterSerializer(serializers.Serializer):
 
 class InvoiceReportItemSerializer(serializers.ModelSerializer):
     customer_name = serializers.CharField(source="customer.name", read_only=True)
+    holder_name   = serializers.CharField(source="holder.name", read_only=True, allow_null=True)
     confirmed_at  = serializers.DateTimeField(format="%d %b %Y", read_only=True)
 
     class Meta:
         model = Invoice
         fields = [
-            "id", "bill_number", "customer_name",
+            "id", "bill_number", "customer_name", "holder_name",
             "grand_total", "remaining_amount", "payment_status", "confirmed_at", "payment_due_date",
         ]
         read_only_fields = fields
@@ -456,6 +458,7 @@ class DailySummaryInvoiceItemSerializer(InvoiceReportItemSerializer):
     they change when later payments arrive, which would make a closed day look
     different from how it was.
     """
+    holder_name = serializers.CharField(source="holder_name_as_of", read_only=True, allow_null=True)
     payment_status = serializers.CharField(source="payment_status_as_of", read_only=True)
     remaining_amount = serializers.DecimalField(
         source="outstanding_as_of", max_digits=20, decimal_places=4, read_only=True,

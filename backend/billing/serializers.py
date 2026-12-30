@@ -405,6 +405,7 @@ class InvoiceReadSerializer(serializers.ModelSerializer):
     deleted_by             = serializers.StringRelatedField(read_only=True)
     draft_preview          = serializers.SerializerMethodField()
     print_preview          = serializers.SerializerMethodField()
+    holder_name            = serializers.CharField(source="holder.name", read_only=True, allow_null=True)
     payment_status_display = serializers.CharField(source="get_payment_status_display", read_only=True)
     invoice_discount_percent = serializers.SerializerMethodField()
 
@@ -413,6 +414,7 @@ class InvoiceReadSerializer(serializers.ModelSerializer):
         list_serializer_class = InvoiceReadListSerializer
         fields = [
             "id", "bill_number", "customer", "status",
+            "holder", "holder_name",
             "payment_type", "advance_amount", "payment_due_date",
             "invoice_discount_type", "invoice_discount_value", "invoice_discount_amount",
             "invoice_discount_percent",

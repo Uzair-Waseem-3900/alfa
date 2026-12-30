@@ -31,6 +31,7 @@ const WHEN_BADGE = {
 const invoiceColumns = [
     { key: 'bill_number', label: 'Bill #', width: '150px' },
     { key: 'customer_name', label: 'Customer' },
+    { key: 'holder_name', label: 'Held By (end of day)', render: (v) => v || 'N/A' },
     { key: 'grand_total', label: 'Amount', render: (v) => rs(v) },
     { key: 'remaining_amount', label: 'Outstanding (end of day)', render: (v) => rs(v) },
     {

@@ -8,7 +8,7 @@ import {
     Repeat, Tag, Send, Calendar, Receipt, Banknote, PackageX, RotateCcw,
     LineChart, TrendingDown, IdCard, ArrowDownCircle, Handshake, Trash2,
     Gem, Archive, CreditCard, History, Landmark, ArrowLeftRight, FileBarChart, Scale,
-    Wallet2, Tags, Boxes,
+    Wallet2, Tags, Boxes, Contact,
 } from 'lucide-react';
 
 export const mainNavigation = [
@@ -124,6 +124,15 @@ export const navGroups = [
         items: [
             { name: 'Payment Methods', path: '/payment-methods', icon: Wallet2 },
             { name: 'Transfers', path: '/payment-methods/transfers', icon: ArrowLeftRight },
+        ],
+    },
+    {
+        key: 'handover',
+        label: 'Invoice Handover',
+        icon: Contact,
+        items: [
+            { name: 'Holders', path: '/handover/persons', icon: Users },
+            { name: 'Bulk Transfer', path: '/handover/transfer', icon: ArrowLeftRight },
         ],
     },
     {

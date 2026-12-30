@@ -5,12 +5,13 @@ import { SlidersHorizontal, ChevronDown, ChevronUp, RotateCcw, Filter } from 'lu
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
+import PersonSelect from '../handover/PersonSelect';
 import { useSalesManFilterOptions } from '../../hooks/useSalesManFilterOptions';
 
 // Sales Man / Link Name selects are opt-in (`showSalesManFilters`) — only the
 // main Invoices page uses them; the other pages sharing this bar (the sales-man
 // invoices page is already scoped to one sales man) are unchanged.
-const InvoiceFilterBar = ({ onApply, onReset, filters, showSalesManFilters = false, showSalesMan = true, className = '' }) => {
+const InvoiceFilterBar = ({ onApply, onReset, filters, showSalesManFilters = false, showSalesMan = true, showHolderFilter = false, className = '' }) => {
     const [isExpanded, setIsExpanded] = useState(false);
     const [filterValues, setFilterValues] = useState({
         customer_name: '',
@@ -25,6 +26,7 @@ const InvoiceFilterBar = ({ onApply, onReset, filters, showSalesManFilters = fal
         max_amount: '',
         sales_man_id: '',
         sales_man_link_name_id: '',
+        holder_id: filters?.holder_id || '',
     });
 
     const { salesMen, linkNames, linkNamesLoading } = useSalesManFilterOptions(showSalesMan, filterValues.sales_man_id, showSalesManFilters);
@@ -87,6 +89,14 @@ const InvoiceFilterBar = ({ onApply, onReset, filters, showSalesManFilters = fal
                     className="space-y-3 overflow-hidden"
                 >
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                        {showHolderFilter && (
+                            <PersonSelect
+                                label="Held By"
+                                value={filterValues.holder_id}
+                                onChange={(value) => handleChange('holder_id', value)}
+                                placeholder="Anyone"
+                            />
+                        )}
                         <Input
                             label="Customer Name"
                             value={filterValues.customer_name}
@@ -203,6 +213,7 @@ InvoiceFilterBar.propTypes = {
     filters: PropTypes.object,
     showSalesManFilters: PropTypes.bool,
     showSalesMan: PropTypes.bool,
+    showHolderFilter: PropTypes.bool,
     className: PropTypes.string,
 };
 

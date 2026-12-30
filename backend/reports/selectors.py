@@ -11,6 +11,7 @@ from django.utils import timezone
 from backend.search import search_q
 from billing.models import Invoice, InvoiceSettlement, Payment, Return
 from cash_flow.models import CashFlow, Expense
+from handover.models import InvoiceHandover
 # Shared index-friendly day-boundary helpers (aware datetimes at local
 # midnight) — same ones billing/ledger/cash_flow use for datetime-column
 # date filters.
@@ -61,6 +62,7 @@ def get_invoices_report_queryset(
     sales_man_id           : str = None,
     sales_man_link_name_id : str = None,
     payment_status         : str = None,
+    holder_id              : int = None,
 ) -> QuerySet:
     """
     Non-draft invoices (confirmed/partial/returned — all real, finalized
@@ -78,7 +80,10 @@ def get_invoices_report_queryset(
     """
     qs = Invoice.objects.filter(is_deleted=False, is_data_entry=False).exclude(
         status=Invoice.Status.DRAFT,
-    ).select_related("customer").order_by("-confirmed_at")
+    ).select_related("customer", "holder").order_by("-confirmed_at")
+
+    if holder_id:
+        qs = qs.filter(holder_id=holder_id)  # indexed: (holder, -created_at)
 
     if _clean(sales_man_id):
         qs = qs.filter(customer__sales_man_id=_clean(sales_man_id))
@@ -1500,16 +1505,32 @@ def get_daily_summary_invoices_queryset(day: datetime.date, **scope) -> QuerySet
         paid    -> outstanding <= 0
         partial -> cash_received > 0 or return_credits > 0
         unpaid  -> otherwise
-    Two correlated sums run inside the page's own query (index on
-    Payment.invoice FK), so cost stays O(page size) with no extra round trips.
+    The holder is also as of the end of that day, read from the handover
+    history: whoever it was last handed to by then; if it only moved later,
+    whoever it was taken from first; if it never moved, its current holder.
+
+    The correlated sums and holder lookups run inside the page's own query
+    (indexes on Payment.invoice and handover (invoice, -created_at)), so cost
+    stays O(page size) with no extra round trips.
     """
     payments = Payment.objects.filter(
         invoice=OuterRef("pk"), is_deleted=False, payment_date__lte=day,
     ).order_by().values("invoice")
     money = DecimalField(max_digits=20, decimal_places=4)
     zero = Value(_ZERO, output_field=money)
+    day_end = _next_day_start(day.isoformat())
+    handovers = InvoiceHandover.objects.filter(invoice=OuterRef("pk"))
+    handed_to_by_then = handovers.filter(created_at__lt=day_end).order_by("-created_at", "-id")
+    taken_from_after = handovers.filter(created_at__gte=day_end).order_by("created_at", "id")
     return (
         get_invoices_report_queryset(date=day.isoformat(), **scope)
+        .annotate(
+            holder_name_as_of=Coalesce(
+                Subquery(handed_to_by_then.values("to_person__name")[:1]),
+                Subquery(taken_from_after.values("from_person__name")[:1]),
+                F("holder__name"),
+            ),
+        )
         .annotate(
             cash_as_of=Coalesce(
                 Subquery(payments.filter(amount__gt=0).annotate(s=Sum("amount")).values("s")[:1], output_field=money), zero),

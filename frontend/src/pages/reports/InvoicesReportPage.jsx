@@ -10,7 +10,7 @@ import Card from '../../components/ui/Card';
 import Table from '../../components/ui/Table';
 import Button from '../../components/ui/Button';
 import SalesManReportFilterBar from '../../components/reports/SalesManReportFilterBar';
-import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import TableSkeleton from '../../components/ui/TableSkeleton';
 import Pagination from '../../components/ui/Pagination';
 import InlineAlert from '../../components/ui/InlineAlert';
 import EmptyState from '../../components/ui/EmptyState';
@@ -40,6 +40,7 @@ const extraSelects = [
 const columns = [
     { key: 'bill_number', label: 'Bill #', width: '140px' },
     { key: 'customer_name', label: 'Customer' },
+    { key: 'holder_name', label: 'Held By', render: (value) => value || 'N/A' },
     {
         key: 'grand_total',
         label: 'Grand Total (PKR)',
@@ -130,6 +131,7 @@ const InvoicesReportPage = () => {
                     <SalesManReportFilterBar
                         dateFilters={filterConfig}
                         extraSelects={extraSelects}
+                        showHolderFilter
                         onApply={handleApplyFilters}
                         onReset={handleResetFilters}
                     />
@@ -139,9 +141,9 @@ const InvoicesReportPage = () => {
             {error && <InlineAlert variant="error" message={error} onRetry={refetch} />}
 
             {loading ? (
-                <div className="flex items-center justify-center min-h-[40vh]">
-                    <LoadingSpinner size="lg" />
-                </div>
+                <Card className="p-0 overflow-hidden" hover={false}>
+                    <TableSkeleton />
+                </Card>
             ) : (
                 <>
                     {stats && (
@@ -167,7 +169,7 @@ const InvoicesReportPage = () => {
                     ) : (
                         <>
                             <Card className="p-0 overflow-hidden">
-                                <Table columns={columns} data={results} onRowClick={(row) => navigate(`/billing/invoices/${row.id}`)} />
+                                <Table columns={columns} data={results} onRowClick={(row) => navigate(`/billing/invoices/${row.id}`)} stacked />
                             </Card>
                             {meta.totalPages > 1 && (
                                 <Pagination

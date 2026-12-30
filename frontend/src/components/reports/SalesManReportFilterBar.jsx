@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
+import PersonSelect from '../handover/PersonSelect';
 import { useSalesManFilterOptions } from '../../hooks/useSalesManFilterOptions';
 
 // Drop-in replacement for the plain <FilterBar> on the 4 reports that
@@ -17,7 +18,7 @@ import { useSalesManFilterOptions } from '../../hooks/useSalesManFilterOptions';
 // so the 4 report pages barely change to adopt this.
 // Optional `extraSelects` ([{ name, label, placeholder, options: [{value,label}] }])
 // adds page-specific selects (e.g. the Returns list's Status) sent under their `name`.
-const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan = true, onApply, onReset, className = '' }) => {
+const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan = true, showHolderFilter = false, onApply, onReset, className = '' }) => {
     const [isExpanded, setIsExpanded] = useState(true);
     const [dateValues, setDateValues] = useState(
         dateFilters.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}),
@@ -27,6 +28,7 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan 
     );
     const [salesManId, setSalesManId] = useState('');
     const [linkNameId, setLinkNameId] = useState('');
+    const [holderId, setHolderId] = useState('');
 
     const { salesMen, linkNames, linkNamesLoading } = useSalesManFilterOptions(showSalesMan, salesManId);
 
@@ -52,6 +54,7 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan 
         });
         if (salesManId) active.sales_man_id = salesManId;
         if (linkNameId) active.sales_man_link_name_id = linkNameId;
+        if (holderId) active.holder_id = holderId;
         onApply(active);
     };
 
@@ -60,6 +63,7 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan 
         setExtraValues(extraSelects.reduce((acc, f) => ({ ...acc, [f.name]: '' }), {}));
         setSalesManId('');
         setLinkNameId('');
+        setHolderId('');
         onReset();
     };
 
@@ -91,6 +95,14 @@ const SalesManReportFilterBar = ({ dateFilters, extraSelects = [], showSalesMan 
                     className="space-y-3"
                 >
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {showHolderFilter && (
+                            <PersonSelect
+                                label="Held By"
+                                value={holderId}
+                                onChange={setHolderId}
+                                placeholder="Anyone"
+                            />
+                        )}
                         {dateFilters.map((filter) => (
                             <Input
                                 key={filter.name}
@@ -159,6 +171,7 @@ SalesManReportFilterBar.propTypes = {
         }),
     ),
     showSalesMan: PropTypes.bool,
+    showHolderFilter: PropTypes.bool,
     onApply: PropTypes.func.isRequired,
     onReset: PropTypes.func.isRequired,
     className: PropTypes.string,

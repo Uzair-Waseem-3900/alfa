@@ -1,10 +1,12 @@
 """
 What a normal user (not staff) can and cannot do in billing: everything an
-admin can, except deleting/removing a recorded payment and seeing cost/profit.
+admin can, except deleting/removing a recorded payment, editing/deleting a
+customer and seeing cost/profit.
 """
 import json
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import force_authenticate
@@ -16,7 +18,7 @@ from .models import Invoice, Payment
 from .services import create_invoice
 from .tests import BillingTestBase, make_normal_user
 from .views import (
-    DraftInvoiceListView, InvoiceConfirmView, InvoiceListCreateView,
+    CustomerListCreateView, CustomerRetrieveUpdateDestroyView, DraftInvoiceListView, InvoiceConfirmView, InvoiceListCreateView,
     InvoiceRetrieveUpdateDestroyView, PaymentDestroyView, PaymentListCreateView,
 )
 
@@ -98,6 +100,26 @@ class NormalUserBillingTests(BillingTestBase):
         self.assertEqual(self.call(PaymentDestroyView, "delete", self.user, pk=pk).status_code, 403)
         self.assertTrue(Payment.objects.filter(pk=pk).exists())
         self.assertEqual(self.call(PaymentDestroyView, "delete", self.admin, pk=pk).status_code, 200)
+
+    def test_can_view_but_not_edit_or_delete_a_customer(self):
+        pk = self.customer.id
+        view = CustomerRetrieveUpdateDestroyView
+        self.assertEqual(self.call(CustomerListCreateView, "get", self.user).status_code, 200)
+        self.assertEqual(self.call(view, "get", self.user, pk=pk).status_code, 200)
+        self.assertEqual(self.call(view, "patch", self.user, {"address": "New"}, pk=pk).status_code, 403)
+        self.assertEqual(self.call(view, "delete", self.user, pk=pk).status_code, 403)
+        self.customer.refresh_from_db()
+        self.assertNotEqual(self.customer.address, "New")
+        self.assertFalse(self.customer.is_deleted)
+
+    def test_admin_and_superuser_can_edit_and_delete_a_customer(self):
+        pk = self.customer.id
+        view = CustomerRetrieveUpdateDestroyView
+        superuser = get_user_model().objects.create_superuser(email="root@example.com", password="pass12345")
+        for user in (self.admin, superuser):
+            response = self.call(view, "patch", user, {"address": user.email}, pk=pk)
+            self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.call(view, "delete", superuser, pk=pk).status_code, 200)
 
     def test_cannot_remove_or_reduce_an_advance(self):
         invoice = self.advance_draft("40")

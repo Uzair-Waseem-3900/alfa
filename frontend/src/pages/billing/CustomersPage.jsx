@@ -4,6 +4,7 @@ import { Plus, Filter as FilterIcon, X } from 'lucide-react';
 import { useBillingCRUD } from '../../hooks/useBilling';
 import { billingApi } from '../../services/billingApi';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { extractErrorMessage } from '../../utils/errorMessage';
 import CustomerTable from '../../components/billing/CustomerTable';
 import CustomerForm from '../../components/billing/CustomerForm';
@@ -26,6 +27,8 @@ const TIER_TABS = [
 const CustomersPage = () => {
     const navigate = useNavigate();
     const { toast } = useToast();
+    const { user } = useAuth();
+    const canManage = user?.role === 'admin' || user?.role === 'superuser';
 
     const {
         data, meta, setPage, loading, initialLoading, error,
@@ -188,8 +191,8 @@ const CustomersPage = () => {
                     <CustomerTable
                         customers={data}
                         onRowClick={handleRowClick}
-                        onEdit={handleEdit}
-                        onDelete={(id) => setDeleteConfirm(id)}
+                        onEdit={canManage ? handleEdit : undefined}
+                        onDelete={canManage ? (id) => setDeleteConfirm(id) : undefined}
                     />
                 </div>
             </Card>

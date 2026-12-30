@@ -50,7 +50,7 @@ const CustomerTable = ({ customers, onRowClick, onEdit, onDelete }) => {
                 </Badge>
             ),
         },
-        {
+        (onEdit && onDelete) && {
             key: 'actions',
             label: 'Actions',
             width: '110px',
@@ -75,7 +75,7 @@ const CustomerTable = ({ customers, onRowClick, onEdit, onDelete }) => {
                 </div>
             ),
         },
-    ];
+    ].filter(Boolean);
 
     if (customers.length === 0) {
         return (

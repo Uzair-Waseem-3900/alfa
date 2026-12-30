@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from payment_methods.mixins import AllocationsListMixin
 
 from .models import Invoice
-from .permissions import IsAdminOrSuperuserOrReadOnly, IsAuthenticated
+from .permissions import CustomerEditDeleteAdminOnly, IsAdminOrSuperuserOrReadOnly, IsAuthenticated
 from .selectors import (
     INVOICE_SUMMARY_SCOPES,
     get_all_customers,
@@ -124,8 +124,10 @@ class CustomerRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
     GET    /billing/customers/<pk>/
     PATCH  /billing/customers/<pk>/
     DELETE /billing/customers/<pk>/
+
+    PATCH and DELETE are admin/superuser only.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CustomerEditDeleteAdminOnly]
     http_method_names = ["get", "patch", "delete"]
 
     def get_serializer_class(self):

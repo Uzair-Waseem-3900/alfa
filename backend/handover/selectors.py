@@ -6,8 +6,10 @@ from backend.search import search_q
 from .models import InvoiceHandover, Person
 
 
-def get_all_persons(*, search: str = None) -> QuerySet:
+def get_all_persons(*, search: str = None, default_only: bool = False) -> QuerySet:
     qs = Person.objects.all()
+    if default_only:
+        qs = qs.filter(is_default=True)
     if search and search.strip():
         qs = qs.filter(search_q(search, "name"))
     return qs

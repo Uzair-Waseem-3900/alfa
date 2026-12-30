@@ -502,6 +502,10 @@ def _validate_invoice_discount_input(discount_type, discount_value):
 
 class InvoiceCreateSerializer(serializers.Serializer):
     customer_id    = serializers.IntegerField()
+    holder_id      = serializers.IntegerField(
+        required=False, min_value=1, max_value=2**63 - 1,
+        help_text="Who holds the bill. Defaults to the default person.",
+    )
     invoice_discount_type = serializers.ChoiceField(
         choices=["percent", "flat"], default="flat", required=False,
         help_text="percent: whole-number % of the invoice total. flat: rupee amount. Reduces gross profit, not item prices.",

@@ -6,7 +6,7 @@ from django.utils import timezone
 
 DEFAULT_DUE_DATE_DAYS = 7
 
-from handover.services import get_default_person_id
+from handover.services import get_default_person_id, hand_over_invoices
 from rates.selectors import get_price_at_date
 
 from .models import (
@@ -664,10 +664,14 @@ def create_invoice(
     *, customer_id: int, items: list[dict],
     payment_type: str = "after_delivery", advance_amount: Decimal = Decimal("0"),
     method_allocations: list = None, payment_due_date=None,
-    invoice_discount_type: str = "flat", invoice_discount_value: Decimal = Decimal("0"), user,
+    invoice_discount_type: str = "flat", invoice_discount_value: Decimal = Decimal("0"),
+    holder_id: int = None, user,
 ) -> Invoice:
     """
     Creates a DRAFT invoice with line items.
+
+    The draft starts with the default person; a different holder_id is applied
+    as a normal hand-over, so it appears in the invoice's handover history.
     items = [{"product_id": 1, "quantity": 5}, ...]
 
     Stock validation runs here so user sees errors immediately,
@@ -781,6 +785,9 @@ def create_invoice(
             wht=wht,
             # selling_price, effective_price, cogs filled at confirmation
         )
+
+    if holder_id and holder_id != invoice.holder_id:
+        hand_over_invoices(person_id=holder_id, invoice_ids=[invoice.pk], user=user)
 
     return invoice
 

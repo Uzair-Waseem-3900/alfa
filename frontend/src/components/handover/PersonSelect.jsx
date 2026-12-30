@@ -7,16 +7,18 @@ import SearchableSelect from '../ui/SearchableSelect';
 
 // Person picker. Searching happens on the server (backend/search.py), and
 // nothing is requested until the user types.
-const PersonSelect = ({ value, onChange, label, placeholder = 'Search by name...', className = '' }) => {
+const PersonSelect = ({
+    value, onChange, label, placeholder = 'Search by name...', className = '', knownName = '', clearable = true,
+}) => {
     const { toast } = useToast();
     const [name, setName] = useState('');
 
     // A preselected person (e.g. from a link) arrives as an id only.
     useEffect(() => {
-        if (value && !name) {
+        if (value && !name && !knownName) {
             handoverApi.persons.getById(value).then((p) => setName(p.name)).catch(() => {});
         }
-    }, [value, name]);
+    }, [value, name, knownName]);
 
     const search = async (term) => {
         try {
@@ -38,12 +40,12 @@ const PersonSelect = ({ value, onChange, label, placeholder = 'Search by name...
             <SearchableSelect
                 label={label}
                 value={value}
-                selectedLabel={value ? name : ''}
+                selectedLabel={value ? knownName || name : ''}
                 onSearch={search}
                 onChange={handleChange}
                 placeholder={placeholder}
             />
-            {value && (
+            {value && clearable && (
                 <button
                     type="button"
                     onClick={() => handleChange('', null)}
@@ -63,6 +65,9 @@ PersonSelect.propTypes = {
     label: PropTypes.string.isRequired,
     placeholder: PropTypes.string,
     className: PropTypes.string,
+    // Pass when the caller already has the name, to skip the lookup by id.
+    knownName: PropTypes.string,
+    clearable: PropTypes.bool,
 };
 
 export default PersonSelect;

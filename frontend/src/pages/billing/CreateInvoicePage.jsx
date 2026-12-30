@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Receipt, ListPlus, User, CalendarDays, Wallet } from 'lucide-react';
@@ -14,6 +14,8 @@ import SearchableSelect from '../../components/ui/SearchableSelect';
 import Card from '../../components/ui/Card';
 import InlineAlert from '../../components/ui/InlineAlert';
 import EmptyState from '../../components/ui/EmptyState';
+import PersonSelect from '../../components/handover/PersonSelect';
+import { handoverApi } from '../../services/handoverApi';
 import LineItemRow from '../../components/billing/LineItemRow';
 import InvoiceDiscountField from '../../components/billing/InvoiceDiscountField';
 import MethodSplitPicker, { isSplitBalanced } from '../../components/paymentMethods/MethodSplitPicker';
@@ -41,6 +43,15 @@ const CreateInvoicePage = () => {
     const [loading, setLoading] = useState(false);
     const [selectedCustomerLabel, setSelectedCustomerLabel] = useState('');
     const [creditScore, setCreditScore] = useState(null);
+    // null = the default person
+    const [holder, setHolder] = useState(null);
+    const [defaultHolder, setDefaultHolder] = useState(null);
+
+    useEffect(() => {
+        handoverApi.persons.getAll({ is_default: 1 })
+            .then((data) => setDefaultHolder(data.results[0] || null))
+            .catch(() => {});
+    }, []);
 
     const [formData, setFormData] = useState({
         customer_id: '',
@@ -225,6 +236,7 @@ const CreateInvoicePage = () => {
         try {
             const data = {
                 customer_id: parseInt(formData.customer_id),
+                ...(holder ? { holder_id: holder.id } : {}),
                 payment_type: formData.payment_type,
                 advance_amount: isAdvance ? advanceAmountValue : 0,
                 ...(isAdvance ? { method_allocations: methodAllocations } : {}),
@@ -331,6 +343,17 @@ const CreateInvoicePage = () => {
                             ]}
                             required
                         />
+
+                        {/* Enter in the search box must not create the invoice */}
+                        <div onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}>
+                            <PersonSelect
+                                label="Held By"
+                                value={holder?.id ?? defaultHolder?.id ?? ''}
+                                knownName={holder?.name ?? defaultHolder?.name}
+                                clearable={Boolean(holder)}
+                                onChange={(id, name) => setHolder(id && id !== defaultHolder?.id ? { id, name } : null)}
+                            />
+                        </div>
 
                         {formData.payment_type === 'advance' && (
                             <Input

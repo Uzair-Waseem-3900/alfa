@@ -24,7 +24,8 @@ class PersonListCreateView(generics.ListCreateAPIView):
         return PersonWriteSerializer if self.request.method == "POST" else PersonReadSerializer
 
     def get_queryset(self):
-        return get_all_persons(search=self.request.query_params.get("search"))
+        p = self.request.query_params
+        return get_all_persons(search=p.get("search"), default_only=p.get("is_default") in ("1", "true"))
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

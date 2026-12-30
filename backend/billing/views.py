@@ -187,6 +187,7 @@ class InvoiceListCreateView(generics.ListCreateAPIView):
         d = serializer.validated_data
         invoice = create_invoice(
             customer_id=d["customer_id"],
+            holder_id=d.get("holder_id"),
             items=d["items"],
             payment_type=d.get("payment_type", "after_delivery"),
             advance_amount=d.get("advance_amount", 0),

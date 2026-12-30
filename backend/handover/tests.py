@@ -226,3 +226,25 @@ class HandoverTests(BillingTestBase):
         self.call(PersonRetrieveUpdateDestroyView, "delete", user=self.admin, pk=self.ali.pk)
         header = _describe_filters({"holder_id": str(self.ali.pk)}, supports_payment_status_filter=True)
         self.assertEqual(header, "Held by: Ali")
+
+    def test_draft_can_be_created_for_another_holder(self):
+        product = self.make_stocked_product()
+        data = {"customer_id": self.customer.id, "items": [{"product_id": product.id, "quantity": 1}]}
+
+        response = self.call(InvoiceListCreateView, "post", data)
+        self.assertEqual(response.data["holder"], self.default_id)
+        self.assertFalse(InvoiceHandover.objects.exists())
+
+        response = self.call(InvoiceListCreateView, "post", {**data, "holder_id": self.ali.pk})
+        self.assertEqual((response.status_code, response.data["holder_name"]), (201, "Ali"))
+        entry = InvoiceHandover.objects.get()
+        self.assertEqual((entry.from_person_id, entry.to_person_id), (self.default_id, self.ali.pk))
+
+        before = Invoice.objects.count()
+        response = self.call(InvoiceListCreateView, "post", {**data, "holder_id": 999999})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Invoice.objects.count(), before)
+
+    def test_default_person_lookup(self):
+        rows = self.call(PersonListCreateView, data={"is_default": 1}).data["results"]
+        self.assertEqual([r["id"] for r in rows], [self.default_id])
